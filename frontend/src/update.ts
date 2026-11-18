@@ -14,18 +14,30 @@ const errorEl = document.getElementById("update-error")! as HTMLParagraphElement
 const continueBtn = document.getElementById("continue-btn")! as HTMLButtonElement;
 const updateBtn = document.getElementById("update-btn")! as HTMLButtonElement;
 
+// Whether the update on offer is an installer to download (the Windows
+// installer build) rather than one the app installs itself (Linux). Kept from
+// the last view so the button's labels match it.
+let download = false;
+
+function updateLabel(): string {
+  return download ? "Download" : "Update";
+}
+
 function render(view: UpdateView) {
   errorEl.textContent = "";
   continueBtn.disabled = false;
   updateBtn.hidden = view.state !== "available";
+  download = view.download ?? false;
 
   switch (view.state) {
     case "available":
       titleEl.textContent = "Update available";
-      messageEl.textContent = `You're running v${view.current}. v${view.latest} is now available.`;
+      messageEl.textContent = download
+        ? `You're running v${view.current}. Download v${view.latest} and run its installer to update.`
+        : `You're running v${view.current}. v${view.latest} is now available.`;
       continueBtn.textContent = "Cancel";
       updateBtn.disabled = false;
-      updateBtn.textContent = "Update";
+      updateBtn.textContent = updateLabel();
       // Update is the default action: focusing it lets Enter trigger it as soon
       // as the window is shown, matching its visual emphasis as the CTA.
       updateBtn.focus();
@@ -56,14 +68,16 @@ function render(view: UpdateView) {
 async function doUpdate() {
   continueBtn.disabled = true;
   updateBtn.disabled = true;
-  updateBtn.textContent = "Opening terminal…";
+  updateBtn.textContent = download ? "Opening browser…" : "Opening terminal…";
   try {
     await UpdateService.InstallUpdate();
-    // The app quits itself once the terminal has launched; nothing left to do.
+    // On Linux the app quits itself once the terminal has launched; on
+    // Windows the window is put away once the browser has the download. The
+    // next view resets the button either way.
   } catch (err) {
     continueBtn.disabled = false;
     updateBtn.disabled = false;
-    updateBtn.textContent = "Update";
+    updateBtn.textContent = updateLabel();
     errorEl.textContent = describeError(err);
   }
 }
@@ -72,7 +86,7 @@ continueBtn.onclick = () => void UpdateService.Continue();
 updateBtn.onclick = () => void doUpdate();
 
 // Belt-and-suspenders for the default action: Enter anywhere in the window
-// triggers Update, not just when the button itself has focus.
+// triggers the update button, not just when the button itself has focus.
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !updateBtn.hidden && !updateBtn.disabled) void doUpdate();
 });

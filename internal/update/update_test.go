@@ -36,7 +36,7 @@ func releases(entries ...string) string {
 
 func TestCheckNewerVersionAvailable(t *testing.T) {
 	withFakeGitHub(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, releases(release("v1.2.0", tarballName("1.2.0"), tarballName("1.2.0")+".sha256")))
+		fmt.Fprint(w, releases(release("v1.2.0", assetName("1.2.0"), assetName("1.2.0")+".sha256")))
 	})
 
 	info, err := Check(context.Background(), "1.1.0")
@@ -53,7 +53,7 @@ func TestCheckNewerVersionAvailable(t *testing.T) {
 
 func TestCheckAlreadyUpToDate(t *testing.T) {
 	withFakeGitHub(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, releases(release("1.1.0", tarballName("1.1.0"))))
+		fmt.Fprint(w, releases(release("1.1.0", assetName("1.1.0"))))
 	})
 
 	info, err := Check(context.Background(), "1.1.0")
@@ -69,8 +69,8 @@ func TestCheckSkipsReleasesWithoutThisPlatform(t *testing.T) {
 	withFakeGitHub(t, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, releases(
 			release("1.3.0", "brick-ui-1.3.0-macos-universal.dmg", "brick-ui-1.3.0-macos-universal.dmg.sha256"),
-			release("1.2.0", tarballName("1.2.0")),
-			release("1.1.0", tarballName("1.1.0")),
+			release("1.2.0", assetName("1.2.0")),
+			release("1.1.0", assetName("1.1.0")),
 		))
 	})
 
@@ -87,7 +87,7 @@ func TestCheckIgnoresAMacOnlyLatestRelease(t *testing.T) {
 	withFakeGitHub(t, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, releases(
 			release("1.2.0", "brick-ui-1.2.0-macos-universal.dmg"),
-			release("1.1.0", tarballName("1.1.0")),
+			release("1.1.0", assetName("1.1.0")),
 		))
 	})
 
@@ -103,9 +103,9 @@ func TestCheckIgnoresAMacOnlyLatestRelease(t *testing.T) {
 func TestCheckSkipsDraftsAndPrereleases(t *testing.T) {
 	withFakeGitHub(t, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, releases(
-			fmt.Sprintf(`{"tag_name": "1.3.0", "draft": true, "assets": [{"name": %q}]}`, tarballName("1.3.0")),
-			fmt.Sprintf(`{"tag_name": "1.2.0-rc.1", "prerelease": true, "assets": [{"name": %q}]}`, tarballName("1.2.0-rc.1")),
-			release("1.1.0", tarballName("1.1.0")),
+			fmt.Sprintf(`{"tag_name": "1.3.0", "draft": true, "assets": [{"name": %q}]}`, assetName("1.3.0")),
+			fmt.Sprintf(`{"tag_name": "1.2.0-rc.1", "prerelease": true, "assets": [{"name": %q}]}`, assetName("1.2.0-rc.1")),
+			release("1.1.0", assetName("1.1.0")),
 		))
 	})
 
@@ -146,5 +146,34 @@ func TestCheckRespectsTimeout(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Fatalf("Check took %s, expected it to give up around %s", elapsed, checkTimeout)
+	}
+}
+
+func TestCheckReportsTheDownloadURL(t *testing.T) {
+	const url = "https://github.com/webbite-io/brick-wails/releases/download/1.2.0/asset"
+	withFakeGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `[{"tag_name": "1.2.0", "assets": [{"name": "other", "browser_download_url": "https://example.com/other"}, {"name": %q, "browser_download_url": %q}]}]`,
+			assetName("1.2.0"), url)
+	})
+
+	info, err := Check(context.Background(), "1.1.0")
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if info == nil || info.DownloadURL != url {
+		t.Fatalf("got %+v, want DownloadURL %q", info, url)
+	}
+}
+
+func TestAssetNameFor(t *testing.T) {
+	for _, tc := range []struct{ goos, goarch, want string }{
+		{"linux", "amd64", "brick-ui-1.2.0-linux-amd64.tar.gz"},
+		{"linux", "arm64", "brick-ui-1.2.0-linux-arm64.tar.gz"},
+		{"windows", "amd64", "brick-ui-1.2.0-windows-amd64-setup.exe"},
+		{"windows", "arm64", "brick-ui-1.2.0-windows-arm64-setup.exe"},
+	} {
+		if got := assetNameFor(tc.goos, tc.goarch, "1.2.0"); got != tc.want {
+			t.Errorf("assetNameFor(%s, %s) = %q, want %q", tc.goos, tc.goarch, got, tc.want)
+		}
 	}
 }

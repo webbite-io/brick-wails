@@ -41,7 +41,7 @@ const secondaryBtn = document.getElementById("secondary-btn")! as HTMLButtonElem
 
 let home = "";
 // Whether the remote-access step offers to start Brick at login (Linux,
-// macOS and a Store install on Windows).
+// macOS, and Windows outside a dev build).
 let canStartAtLogin = false;
 
 // --- rendering helpers ---

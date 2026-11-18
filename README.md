@@ -27,8 +27,8 @@ time.
 ## Installation
 
 Brick for Desktop is currently available for Linux, as an AppImage, and for
-macOS as a .DMG app. A version for Microsoft Windows is currently in
-development.
+macOS as a .DMG app. An early-access installer for Microsoft Windows is
+available too, while the Microsoft Store version is in review.
 
 ### Linux
 
@@ -72,6 +72,22 @@ When the app is added to the _Applications_ folder on your Mac, you can easily
 start it by pressing Cmd-Space in Finder and search for _Webbite Brick_.
 
 [macos]: https://github.com/webbite-io/brick-wails/releases
+
+### Windows (early access)
+
+Go to [Releases][windows] and download the latest file named
+`brick-ui-{version}-windows-amd64-setup.exe`, then run it. The installer isn't
+signed yet, so Windows SmartScreen warns about it: choose _More info_ and then
+_Run anyway_.
+
+Brick installs for your user only (no administrator rights needed) into
+`%LOCALAPPDATA%\Programs\Webbite Brick`, and shows up in the Start menu. Turn on
+_Start at Login_ in its tray menu to have it start when you sign in.
+
+Brick checks for new versions and offers to download the installer; running a
+newer installer upgrades in place. Uninstall it from _Settings → Apps_.
+
+[windows]: https://github.com/webbite-io/brick-wails/releases
 
 ## Documentation
 

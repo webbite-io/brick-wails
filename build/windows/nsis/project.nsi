@@ -34,6 +34,49 @@ Unicode true
 ## Include the wails tools
 ####
 !include "wails_tools.nsh"
+!include "LogicLib.nsh"
+
+####
+## Brick's own additions. Brick ships per-user (`make package-windows-installer`
+## passes WAILS_INSTALL_SCOPE=user): it lands in %LOCALAPPDATA%\Programs without
+## a UAC prompt, and everything below is the installing user's.
+####
+# The event a running Brick waits on to quit (quitEventName in
+# quitsignal_windows.go); keep the two in step.
+!define BRICK_QUIT_EVENT "Local\WebbiteBrickQuit"
+# The Run value "Start at Login" writes (runValueName in startatlogin_windows.go);
+# keep the two in step.
+!define BRICK_RUN_VALUE "Webbite Brick"
+# The app's own settings key (chosenKeyPath in startatlogin_windows.go).
+!define BRICK_SETTINGS_KEY "Software\Webbite\Brick"
+
+# Asks a running Brick to quit, so its .exe can be replaced or removed: it sets
+# BRICK_QUIT_EVENT, which Brick quits on the way the tray's "Quit Brick" does
+# (stopping the sync cleanly), and waits up to 15 seconds for it to go — the
+# event disappears with the last process holding it. Whatever is still running
+# after that (hung, or a build that predates the event) is stopped the hard way.
+!macro brick.closeRunningApp
+    System::Call 'kernel32::OpenEventW(i 0x0002, i 0, w "${BRICK_QUIT_EVENT}") p .r0'
+    ${If} $0 P<> 0
+        DetailPrint "Asking ${INFO_PRODUCTNAME} to quit..."
+        System::Call 'kernel32::SetEvent(p r0)'
+        System::Call 'kernel32::CloseHandle(p r0)'
+        StrCpy $1 0
+        ${Do}
+            Sleep 250
+            IntOp $1 $1 + 1
+            System::Call 'kernel32::OpenEventW(i 0x00100000, i 0, w "${BRICK_QUIT_EVENT}") p .r0'
+            ${If} $0 P= 0
+                ${Break}
+            ${EndIf}
+            System::Call 'kernel32::CloseHandle(p r0)'
+        ${LoopUntil} $1 >= 60
+    ${EndIf}
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${PRODUCT_EXECUTABLE}"'
+    Pop $0
+    # Give Windows a moment to release the .exe.
+    Sleep 500
+!macroend
 
 # The version information for this two must consist of 4 parts
 VIProductVersion "${INFO_PRODUCTVERSION}.0"
@@ -55,6 +98,8 @@ ManifestDPIAware true
 !define MUI_UNICON "..\icon.ico"
 # !define MUI_WELCOMEFINISHPAGE_BITMAP "resources\leftimage.bmp" #Include this to add a bitmap on the left side of the Welcome Page. Must be a size of 164x314
 !define MUI_FINISHPAGE_NOAUTOCLOSE # Wait on the INSTFILES page so the user can take a look into the details of the installation steps
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${PRODUCT_EXECUTABLE}" # Offer to start Brick once installed (checked by default).
+!define MUI_FINISHPAGE_RUN_TEXT "Start ${INFO_PRODUCTNAME}"
 !define MUI_ABORTWARNING # This will warn the user if they exit from the installer.
 
 !insertmacro MUI_PAGE_WELCOME # Welcome to the installer page.
@@ -75,6 +120,8 @@ Name "${INFO_PRODUCTNAME}"
 OutFile "..\..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe" # Name of the installer's file.
 !if "${WAILS_INSTALL_SCOPE}" == "user"
     InstallDir "$LOCALAPPDATA\Programs\${INFO_PRODUCTNAME}"
+    # An update goes wherever the previous install went.
+    InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 !else
     InstallDir "$PROGRAMFILES64\${INFO_COMPANYNAME}\${INFO_PRODUCTNAME}"
 !endif
@@ -89,28 +136,41 @@ Section
 
     !insertmacro wails.webview2runtime
 
+    !insertmacro brick.closeRunningApp
+
     SetOutPath $INSTDIR
     
     !insertmacro wails.files
 
+    # Brick lives in the tray, so a Start menu entry is all it needs: no
+    # desktop shortcut.
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
-    CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
     !insertmacro wails.associateFiles
     !insertmacro wails.associateCustomProtocols
     
     !insertmacro wails.writeUninstaller
+    !if "${WAILS_INSTALL_SCOPE}" == "user"
+        WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+    !endif
 SectionEnd
 
 Section "uninstall" 
     !insertmacro wails.setShellContext
+
+    !insertmacro brick.closeRunningApp
 
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 
     RMDir /r $INSTDIR
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
-    Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
+
+    # "Start at Login", including the switch Task Manager or Settings may have
+    # left for it, and the app's own settings key.
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${BRICK_RUN_VALUE}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${BRICK_RUN_VALUE}"
+    DeleteRegKey HKCU "${BRICK_SETTINGS_KEY}"
 
     !insertmacro wails.unassociateFiles
     !insertmacro wails.unassociateCustomProtocols

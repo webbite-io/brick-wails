@@ -104,7 +104,7 @@ LINUX_APT_DEPS := build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev l
 FONTS_URL := https://fonts.bunny.net/css?family=inter:400,500,600|roboto-condensed:700&display=swap
 FONTS_UA := Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36
 
-.PHONY: all setup doctor dev build build-dev build-prod build-windows-dev build-windows-prod package-windows-msix check-release-env run release release-to-github publish-sparkle-rn clean install sparkle-keys version help test test-go test-frontend test-integration test-all fonts
+.PHONY: all setup doctor dev build build-dev build-prod build-windows-dev build-windows-prod package-windows-msix package-windows-installer check-release-env run release release-to-github publish-sparkle-rn clean install sparkle-keys version help test test-go test-frontend test-integration test-all fonts
 
 # Default target
 all: build-prod
@@ -219,14 +219,14 @@ build-dev:
 # builds it: the host's own arch by default, while the macOS release sets it
 # to the universal (x86_64 + arm64) build.
 BUILD_TASK := build
-build-prod build-windows-prod package-windows-msix: export ACC_API_URL := $(ACC_API_URL)
-build-prod build-windows-prod package-windows-msix: export STORAGE_API_URL := $(STORAGE_API_URL)
-build-prod build-windows-prod package-windows-msix: export OAUTH_CLIENT_ID := $(OAUTH_CLIENT_ID)
-build-prod build-windows-prod package-windows-msix: export OAUTH_SCOPES := $(OAUTH_SCOPES)
-build-prod build-windows-prod package-windows-msix: export OAUTH_CALLBACK_URL := $(OAUTH_CALLBACK_URL)
-build-prod build-windows-prod package-windows-msix: export WEB_OAUTH_CLIENT_ID := $(WEB_OAUTH_CLIENT_ID)
-build-prod build-windows-prod package-windows-msix: export STORAGE_WEB_URL := $(STORAGE_WEB_URL)
-build-prod build-windows-prod package-windows-msix: export STORAGE_HELP_URL := $(STORAGE_HELP_URL)
+build-prod build-windows-prod package-windows-msix package-windows-installer: export ACC_API_URL := $(ACC_API_URL)
+build-prod build-windows-prod package-windows-msix package-windows-installer: export STORAGE_API_URL := $(STORAGE_API_URL)
+build-prod build-windows-prod package-windows-msix package-windows-installer: export OAUTH_CLIENT_ID := $(OAUTH_CLIENT_ID)
+build-prod build-windows-prod package-windows-msix package-windows-installer: export OAUTH_SCOPES := $(OAUTH_SCOPES)
+build-prod build-windows-prod package-windows-msix package-windows-installer: export OAUTH_CALLBACK_URL := $(OAUTH_CALLBACK_URL)
+build-prod build-windows-prod package-windows-msix package-windows-installer: export WEB_OAUTH_CLIENT_ID := $(WEB_OAUTH_CLIENT_ID)
+build-prod build-windows-prod package-windows-msix package-windows-installer: export STORAGE_WEB_URL := $(STORAGE_WEB_URL)
+build-prod build-windows-prod package-windows-msix package-windows-installer: export STORAGE_HELP_URL := $(STORAGE_HELP_URL)
 build-prod: check-release-env
 	@echo "$(COLOR_BOLD)$(COLOR_BLUE)Building $(APP_NAME) v$(VERSION) (production)...$(COLOR_RESET)"
 	$(WAILS3) task $(BUILD_TASK)
@@ -304,6 +304,61 @@ package-windows-msix: check-release-env build-windows-prod
 		ARCH=$(WIN_ARCH) \
 		MSIX_VERSION=$(MSIX_VERSION) \
 		MSIX_PUBLISHER='$(MSIX_PUBLISHER)'
+
+# The installer wants a three-part numeric version (it adds the fourth part
+# itself): 1.0.14-abc1234 -> 1.0.14
+INSTALLER_VERSION := $(shell v='$(VERSION)'; v=$${v%%-*}; \
+	while [ $$(echo "$$v" | tr -cd . | wc -c) -lt 2 ]; do v="$$v.0"; done; \
+	echo "$$v")
+WIN_INSTALLER := $(APP_NAME)-$(VERSION)-windows-$(WIN_ARCH)-setup.exe
+
+# Build the Windows installer for distribution outside the Microsoft Store
+# (early access): a per-user NSIS installer that puts Brick in
+# %LOCALAPPDATA%\Programs\Webbite Brick without a UAC prompt, adds a Start menu
+# entry and an uninstaller (Settings → Apps), and bundles the WebView2
+# bootstrapper. Running a newer one over it updates in place: it asks the
+# running app to quit first (build/windows/nsis/project.nsi). The app checks
+# GitHub for newer releases of this file (internal/update) and offers to
+# download it; "Start at Login" uses the user's Run key.
+#
+# Cross-compiles from any host but needs makensis (Debian/Ubuntu: sudo apt
+# install nsis; macOS: brew install makensis). Unsigned, so SmartScreen warns
+# on first run ("More info" → "Run anyway"). Leaves
+# dist/$(WIN_INSTALLER) and its .sha256 next to whatever `make release` left
+# there, for release-to-github to publish together.
+package-windows-installer: export GOOS := windows
+package-windows-installer: check-release-env
+	@if [ "$(VERSION)" = "dev" ]; then \
+		echo "$(COLOR_YELLOW)Error:$(COLOR_RESET) refusing to package version 'dev' — the update check needs a real version."; \
+		echo "Tag the commit first (git tag v1.2.3), then re-run."; \
+		exit 1; \
+	fi
+	@command -v makensis >/dev/null 2>&1 || { \
+		echo "$(COLOR_YELLOW)Error:$(COLOR_RESET) makensis is required (Debian/Ubuntu: sudo apt install nsis; macOS: brew install makensis)."; \
+		exit 1; \
+	}
+	@echo "$(COLOR_BOLD)$(COLOR_BLUE)Packaging $(APP_NAME) $(VERSION) for windows/$(WIN_ARCH) (installer)...$(COLOR_RESET)"
+	$(WAILS3) task windows:create:nsis:installer \
+		ARCH=$(WIN_ARCH) \
+		INSTALL_SCOPE=user \
+		PRODUCT_VERSION=$(INSTALLER_VERSION)
+	@# The installer compresses the .exe, so release-to-github can't look inside
+	@# it the way it does the AppImage: check the .exe it was built from here.
+	@grep -aqF "$(ACC_API_URL)" $(BIN_DIR)/$(APP_NAME).exe && grep -aqF "$(STORAGE_API_URL)" $(BIN_DIR)/$(APP_NAME).exe || { \
+		echo "$(COLOR_YELLOW)Error:$(COLOR_RESET) $(BIN_DIR)/$(APP_NAME).exe doesn't have the production URLs baked in."; \
+		exit 1; \
+	}
+	@mkdir -p $(DIST_DIR)
+	@rm -f $(DIST_DIR)/$(APP_NAME)-*-windows-*-setup.exe $(DIST_DIR)/$(APP_NAME)-*-windows-*-setup.exe.sha256
+	@cp $(BIN_DIR)/$(APP_NAME)-$(WIN_ARCH)-installer.exe $(DIST_DIR)/$(WIN_INSTALLER)
+	@cd $(DIST_DIR) && \
+	if command -v sha256sum >/dev/null 2>&1; then \
+		sha256sum "$(WIN_INSTALLER)" > "$(WIN_INSTALLER).sha256"; \
+	else \
+		shasum -a 256 "$(WIN_INSTALLER)" > "$(WIN_INSTALLER).sha256"; \
+	fi
+	@echo "$(COLOR_GREEN)✓ Installer created: $(DIST_DIR)/$(WIN_INSTALLER)$(COLOR_RESET)"
+	@echo "Publish it with: make release-to-github"
 
 # Fail fast rather than silently baking empty values into a production build,
 # which would then fall back to the localhost dev URLs at runtime.
@@ -453,8 +508,11 @@ endif
 
 # Publish the artifacts already sitting in dist/ (built by `make release`) to
 # a GitHub release. Does not rebuild anything — the version published is
-# whatever dist/'s checksum files (one <artifact>.sha256 per tarball or DMG)
-# say was actually built. Mirrors brick-cli's target of the same name.
+# whatever dist/'s checksum files (one <artifact>.sha256 per tarball, DMG or
+# Windows installer) say was actually built. Mirrors brick-cli's target of the
+# same name. A Windows installer was already checked for production URLs by
+# package-windows-installer, which is the only way one gets into dist/; build
+# it after `make release`, which wipes dist/.
 #
 # Linux and macOS are released from different machines, so a release that
 # already exists is added to rather than replaced: this platform's files are
@@ -474,7 +532,8 @@ release-to-github:
 	fi; \
 	rel_version=$$(cat $(DIST_DIR)/*.sha256 | awk '{print $$2}' | sed -E \
 		-e 's/^$(APP_NAME)-(.+)-(linux)-(amd64|arm64)\.tar\.gz$$/\1/' \
-		-e 's/^$(APP_NAME)-(.+)-macos-universal\.dmg$$/\1/' | sort -u); \
+		-e 's/^$(APP_NAME)-(.+)-macos-universal\.dmg$$/\1/' \
+		-e 's/^$(APP_NAME)-(.+)-windows-(amd64|arm64)-setup\.exe$$/\1/' | sort -u); \
 	if [ -z "$$rel_version" ] || [ $$(echo "$$rel_version" | wc -l) -ne 1 ]; then \
 		echo "$(COLOR_YELLOW)Error:$(COLOR_RESET) could not determine a single version from $(DIST_DIR)/'s checksums; re-run 'make release' to rebuild a clean dist/."; \
 		exit 1; \
@@ -516,7 +575,7 @@ release-to-github:
 	echo "$(COLOR_GREEN)✓ Artifacts look production-ready$(COLOR_RESET)"; \
 	repo=$$(gh repo view --json nameWithOwner -q .nameWithOwner) || exit 1; \
 	assets=""; \
-	for f in $(DIST_DIR)/*.sha256 $(DIST_DIR)/*.tar.gz $(DIST_DIR)/*.dmg $(DIST_DIR)/appcast.xml; do \
+	for f in $(DIST_DIR)/*.sha256 $(DIST_DIR)/*.tar.gz $(DIST_DIR)/*.dmg $(DIST_DIR)/*-setup.exe $(DIST_DIR)/appcast.xml; do \
 		[ -f "$$f" ] && assets="$$assets $$f"; \
 	done; \
 	if gh release view "$$rel_version" --repo "$$repo" >/dev/null 2>&1; then \
@@ -538,6 +597,10 @@ release-to-github:
 	fi; \
 	echo "$(COLOR_GREEN)✓ Released $$rel_version to $$repo$(COLOR_RESET)"; \
 	echo ""; \
+	if ls $(DIST_DIR)/*-setup.exe >/dev/null 2>&1; then \
+		echo "Windows users can download the installer from the release page; installed"; \
+		echo "copies offer it on their next update check."; \
+	fi; \
 	if ls $(DIST_DIR)/*.tar.gz >/dev/null 2>&1; then \
 		echo "Linux users can now install with:"; \
 		echo "  curl -fsSL https://webbite.io/desktop/appimage/install.sh | bash"; \
@@ -688,6 +751,7 @@ help:
 	@echo "  build-windows-dev    - Cross-compile a Windows .exe, unstripped, with a console (dev)"
 	@echo "  build-windows-prod   - Cross-compile a Windows .exe, stripped (production; needs .env.prod)"
 	@echo "  package-windows-msix - Stage an MSIX for Microsoft Store submission (needs MSIX_PUBLISHER)"
+	@echo "  package-windows-installer - Build the per-user Windows installer for early access (needs makensis)"
 	@echo "  test                 - Go unit tests (-race) + frontend typecheck and unit tests"
 	@echo "  test-integration     - End-to-end sync/onboarding tests"
 	@echo "  test-all             - test + test-integration"
@@ -715,6 +779,7 @@ help:
 	@echo "  make build-windows-prod                         # Windows .exe → bin/brick-ui.exe"
 	@echo "  make build-windows-prod WIN_ARCH=arm64          # ...for Windows on ARM"
 	@echo "  make package-windows-msix MSIX_PUBLISHER='CN=…' # MSIX for the Store"
+	@echo "  make package-windows-installer                  # Windows installer (early access)"
 	@echo ""
 	@echo "$(COLOR_BOLD)Host OS:$(COLOR_RESET) $(HOST_OS)"
 	@echo ""

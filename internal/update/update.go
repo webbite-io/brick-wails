@@ -1,12 +1,13 @@
 // Package update checks GitHub for a newer brick-wails release than the one
-// currently running, and hands off to the platform's install script. Mirrors
+// currently running. On Linux it also hands off to the install script; on
+// Windows the user downloads the installer the check found. Mirrors
 // brick-cli's own update check (cmd/brick/main.go), with a longer timeout
 // since this one runs silently on every launch rather than at a moment the
 // user is already waiting on the CLI.
 //
-// Only Linux uses it: on macOS Sparkle checks an appcast and installs the
-// update itself (updates_darwin.go in the main package), and on Windows the
-// Microsoft Store does.
+// Linux and the Windows installer build use it: on macOS Sparkle checks an
+// appcast and installs the update itself (updates_darwin.go in the main
+// package), and the Windows MSIX package is updated by the Microsoft Store.
 package update
 
 import (
@@ -39,9 +40,13 @@ var releasesURL = "https://api.github.com/repos/webbite-io/brick-wails/releases?
 type Info struct {
 	Current string `json:"current"`
 	Latest  string `json:"latest"`
+	// DownloadURL is where this platform's artifact of Latest downloads
+	// from. The Windows build hands it to the browser; Linux's install script
+	// finds the tarball itself.
+	DownloadURL string `json:"downloadUrl"`
 }
 
-// Check finds the newest release with a tarball for this platform and
+// Check finds the newest release with an artifact for this platform and
 // compares it to current, skipping drafts, pre-releases and releases made for
 // other platforms only. It returns a nil Info (with a nil error) when already
 // up to date or when no release has this platform's tarball; the caller
@@ -71,7 +76,8 @@ func Check(ctx context.Context, current string) (*Info, error) {
 		Draft      bool   `json:"draft"`
 		Prerelease bool   `json:"prerelease"`
 		Assets     []struct {
-			Name string `json:"name"`
+			Name        string `json:"name"`
+			DownloadURL string `json:"browser_download_url"`
 		} `json:"assets"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
@@ -84,20 +90,29 @@ func Check(ctx context.Context, current string) (*Info, error) {
 			continue
 		}
 		for _, asset := range release.Assets {
-			if asset.Name == tarballName(version) {
+			if asset.Name == assetName(version) {
 				if version == current {
 					return nil, nil
 				}
-				return &Info{Current: current, Latest: version}, nil
+				return &Info{Current: current, Latest: version, DownloadURL: asset.DownloadURL}, nil
 			}
 		}
 	}
 	return nil, nil
 }
 
-// tarballName is the release artifact install.sh downloads for this
-// platform, named as `make release` names it:
-// brick-ui-<version>-linux-amd64.tar.gz.
-func tarballName(version string) string {
-	return fmt.Sprintf("brick-ui-%s-%s-%s.tar.gz", version, runtime.GOOS, runtime.GOARCH)
+// assetName is this platform's release artifact of version.
+func assetName(version string) string {
+	return assetNameFor(runtime.GOOS, runtime.GOARCH, version)
+}
+
+// assetNameFor names a platform's release artifact as the Makefile does: the
+// tarball install.sh downloads on Linux (`make release`,
+// brick-ui-<version>-linux-amd64.tar.gz) and the installer on Windows (`make
+// package-windows-installer`, brick-ui-<version>-windows-amd64-setup.exe).
+func assetNameFor(goos, goarch, version string) string {
+	if goos == "windows" {
+		return fmt.Sprintf("brick-ui-%s-windows-%s-setup.exe", version, goarch)
+	}
+	return fmt.Sprintf("brick-ui-%s-%s-%s.tar.gz", version, goos, goarch)
 }

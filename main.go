@@ -156,8 +156,8 @@ func main() {
 	syncSvc := &SyncService{runner: run, identity: identity.current}
 	onbSvc := &OnboardingService{flow: flow, runner: run, loginStart: loginStart, window: func() *application.WebviewWindow { return setupWindow }}
 	// Bound on every platform, including macOS (where Sparkle takes its place)
-	// and Windows (where the Microsoft Store does), so the generated frontend
-	// bindings don't depend on the OS that generates them.
+	// and the Windows MSIX package (where the Microsoft Store does), so the
+	// generated frontend bindings don't depend on the OS that generates them.
 	updSvc := &UpdateService{logger: logger, version: Version}
 	var removeWindow, addWindow *application.WebviewWindow
 	rcSvc := &RemoteControlService{
@@ -191,6 +191,8 @@ func main() {
 		},
 	})
 	evs.app, syncSvc.app, onbSvc.app, updSvc.app, rcSvc.app, selSvc.app = app, app, app, app, app, app
+	// The Windows installer asks a running Brick to quit before replacing it.
+	listenForQuitRequest(app, logger)
 
 	// The popover is attached to the tray icon (Dropbox-style): hidden until
 	// the icon is clicked, no taskbar presence; closing it just hides it.
@@ -438,7 +440,8 @@ func main() {
 	selectiveItem.OnClick(func(*application.Context) { selSvc.open() })
 	tail.AddSeparator()
 	// Wired by updater.start below: Sparkle on macOS, the app's own check on
-	// Linux, and none on Windows, where the Microsoft Store updates the app.
+	// Linux and in the Windows installer build, and none in the Windows MSIX
+	// package, where the Microsoft Store updates the app.
 	updateItem := updater.addMenuItem(tail)
 	tail.Add("Quit Brick").OnClick(func(*application.Context) { app.Quit() })
 	var layoutMu sync.Mutex

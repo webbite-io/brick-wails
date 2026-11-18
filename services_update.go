@@ -28,6 +28,10 @@ type UpdateView struct {
 	Latest string `json:"latest,omitempty"`
 	// Error explains a "failed" check, in the check's own words.
 	Error string `json:"error,omitempty"`
+	// Download is set where updating means downloading an installer the user
+	// runs themselves (the Windows installer build), so the window offers a
+	// download rather than an update.
+	Download bool `json:"download,omitempty"`
 }
 
 // UpdateService owns everything about updates the UI can see: the window's
@@ -63,15 +67,12 @@ func (s *UpdateService) Continue() {
 	}
 }
 
-// InstallUpdate launches the installer in the user's default terminal and
-// quits the app, which closes every window. The terminal survives the quit
-// since it's a separate process.
+// InstallUpdate gets the update on offer the way this platform does: on Linux
+// it runs the install script in a terminal and quits, on Windows it downloads
+// the installer for the user to run (see install in updates_linux.go and
+// updates_windows.go).
 func (s *UpdateService) InstallUpdate() error {
-	if err := update.OpenInTerminal(); err != nil {
-		return err
-	}
-	s.app.Quit()
-	return nil
+	return s.install()
 }
 
 // checkOnStartup runs the check at launch: silent unless there's something to
@@ -152,6 +153,7 @@ func (s *UpdateService) offer(info *update.Info) {
 }
 
 func (s *UpdateService) setView(v *UpdateView) {
+	v.Download = updateIsDownload
 	s.view.Store(v)
 	s.app.Event.Emit("update:view", v)
 }

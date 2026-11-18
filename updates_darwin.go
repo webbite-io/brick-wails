@@ -11,6 +11,7 @@ package main
 import "C"
 
 import (
+	"errors"
 	"log"
 	"unsafe"
 
@@ -35,6 +36,15 @@ type appUpdater struct {
 // the generated frontend bindings stay the same whichever OS generates them.
 func newAppUpdater(logger *log.Logger, _ *UpdateService) *appUpdater {
 	return &appUpdater{logger: logger}
+}
+
+// updateIsDownload is false on macOS, where the update window is never shown:
+// Sparkle has its own.
+const updateIsDownload = false
+
+// install is never reached on macOS, where Sparkle installs updates.
+func (*UpdateService) install() error {
+	return errors.New("macOS updates are installed by Sparkle")
 }
 
 // addMenuItem adds the tray's update item, set apart from the items below it,

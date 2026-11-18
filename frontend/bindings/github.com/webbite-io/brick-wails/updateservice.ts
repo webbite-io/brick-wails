@@ -24,9 +24,10 @@ export function Continue(): $CancellablePromise<void> {
 }
 
 /**
- * InstallUpdate launches the installer in the user's default terminal and
- * quits the app, which closes every window. The terminal survives the quit
- * since it's a separate process.
+ * InstallUpdate gets the update on offer the way this platform does: on Linux
+ * it runs the install script in a terminal and quits, on Windows it downloads
+ * the installer for the user to run (see install in updates_linux.go and
+ * updates_windows.go).
  */
 export function InstallUpdate(): $CancellablePromise<void> {
     return $Call.ByID(2153346210);

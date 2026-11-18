@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"runtime"
 	"sync"
 	"syscall"
@@ -30,16 +31,24 @@ const (
 	startupEnabledByPolicy  = 4
 )
 
-// startAtLogin starts Brick at login through the package's startup task
-// (Windows.ApplicationModel.StartupTask), which Windows lists under Settings →
-// Apps → Startup and on Task Manager's Startup tab, where the user can turn it
-// off too. The Run key and the Startup folder aren't options: an MSIX app's
-// writes to both are redirected into its own package store, where Windows
-// never looks. The state is read from Windows rather than kept here, so a
-// switch made there shows on the next one. The tray menu and the setup wizard
-// both switch it, and both go through Set so the tray's check follows either.
+// startAtLogin starts Brick at login, one of two ways depending on how it was
+// installed:
+//
+//   - An MSIX package (the Microsoft Store) uses the package's startup task
+//     (Windows.ApplicationModel.StartupTask). The Run key and the Startup
+//     folder aren't options there: an MSIX app's writes to both are
+//     redirected into its own package store, where Windows never looks.
+//   - The installer build (`make package-windows-installer`) uses the current
+//     user's Run key, the usual place for a per-user app.
+//
+// Windows lists either under Settings → Apps → Startup and on Task Manager's
+// Startup tab, where the user can turn it off too. The state is read from
+// Windows rather than kept here, so a switch made there shows on the next
+// one. The tray menu and the setup wizard both switch it, and both go through
+// Set so the tray's check follows either.
 type startAtLogin struct {
-	logger *log.Logger
+	logger  *log.Logger
+	backend loginBackend
 
 	// mu makes a switch and the check that follows it one step, so two
 	// switches can't leave the check showing the earlier one.
@@ -47,19 +56,45 @@ type startAtLogin struct {
 	item *application.MenuItem
 }
 
-// newStartAtLogin returns nil outside an MSIX package, which leaves both the
-// tray item and the wizard's checkbox out: only a packaged app has a startup
-// task, so a bare .exe (a dev build) has nothing to switch. The entry path is
-// Linux's (ensureDesktopEntry), always "" here.
+// loginBackend is one of the two ways of starting at login.
+type loginBackend interface {
+	state() (loginState, error)
+	set(on bool) error
+}
+
+// loginState is what Windows says about starting Brick at login.
+type loginState struct {
+	// on is whether Brick starts at login.
+	on bool
+	// userOff is whether the user has turned it off in Windows (Settings or
+	// Task Manager), which a fresh install shouldn't override.
+	userOff bool
+	// byPolicy is whether a policy decides it rather than the user.
+	byPolicy bool
+}
+
+// newStartAtLogin picks the startup task inside an MSIX package and the Run
+// key outside one. A dev build (Version == "dev") outside a package gets
+// neither, which leaves both the tray item and the wizard's checkbox out: it
+// runs from wherever it was built, which is no place to start at every login.
+// The entry path is Linux's (ensureDesktopEntry), always "" here.
 func newStartAtLogin(_ string, logger *log.Logger) *startAtLogin {
-	if !runningPackaged() {
+	if runningPackaged() {
+		if _, err := startupTaskState(); err != nil {
+			logger.Printf("start at login: %v", err)
+			return nil
+		}
+		return &startAtLogin{logger: logger, backend: startupTask{}}
+	}
+	if Version == "dev" {
 		return nil
 	}
-	if _, err := startupTaskState(); err != nil {
+	exe, err := os.Executable()
+	if err != nil {
 		logger.Printf("start at login: %v", err)
 		return nil
 	}
-	return &startAtLogin{logger: logger}
+	return &startAtLogin{logger: logger, backend: runKey{exe: exe}}
 }
 
 // Supported reports whether Brick can start itself at login here.
@@ -72,14 +107,14 @@ func (s *startAtLogin) Preference() bool {
 	if s == nil {
 		return false
 	}
-	state, err := startupTaskState()
+	st, err := s.backend.state()
 	if err != nil {
 		return false
 	}
-	switch state {
-	case startupEnabled, startupEnabledByPolicy:
+	if st.on {
 		return true
-	case startupDisabledByUser, startupDisabledByPolicy:
+	}
+	if st.userOff || st.byPolicy {
 		return false
 	}
 	return !startAtLoginChosen()
@@ -97,7 +132,7 @@ func (s *startAtLogin) Set(on bool) error {
 
 func (s *startAtLogin) setLocked(on bool) error {
 	setStartAtLoginChosen()
-	err := setStartupTask(on)
+	err := s.backend.set(on)
 	if err != nil {
 		s.logger.Printf("start at login: %v", err)
 	}
@@ -122,13 +157,13 @@ func (s *startAtLogin) addMenuItem(menu *application.Menu) {
 	s.item.OnClick(func(*application.Context) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		state, err := startupTaskState()
+		st, err := s.backend.state()
 		if err != nil {
 			s.logger.Printf("start at login: %v", err)
 			s.applyCheckLocked()
 			return
 		}
-		_ = s.setLocked(state != startupEnabled && state != startupEnabledByPolicy)
+		_ = s.setLocked(!st.on)
 	})
 }
 
@@ -138,13 +173,119 @@ func (s *startAtLogin) applyCheckLocked() {
 	if s.item == nil {
 		return
 	}
-	state, err := startupTaskState()
+	st, err := s.backend.state()
 	if err != nil {
 		return
 	}
-	s.item.SetChecked(state == startupEnabled || state == startupEnabledByPolicy)
-	s.item.SetEnabled(state != startupDisabledByPolicy && state != startupEnabledByPolicy)
+	s.item.SetChecked(st.on)
+	s.item.SetEnabled(!st.byPolicy)
 }
+
+// --- The Run key (the installer build) ---
+
+// The Run key and its value's name. The uninstaller removes the value, and its
+// StartupApproved twin, by this name (build/windows/nsis/project.nsi); keep
+// the two in step.
+const (
+	runKeyPath         = `Software\Microsoft\Windows\CurrentVersion\Run`
+	startupApprovedKey = `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
+	runValueName       = "Webbite Brick"
+)
+
+// runKey starts exe at login through the current user's Run key. Task Manager
+// and Settings switch such an entry off without touching it, by marking it
+// disabled under StartupApproved\Run instead (see approvedDisabled), so the
+// state reads both.
+type runKey struct {
+	exe string
+}
+
+func (r runKey) state() (loginState, error) {
+	var st loginState
+	k, err := registry.OpenKey(registry.CURRENT_USER, startupApprovedKey, registry.QUERY_VALUE)
+	if err == nil {
+		b, _, err := k.GetBinaryValue(runValueName)
+		k.Close()
+		st.userOff = err == nil && approvedDisabled(b)
+	}
+
+	k, err = registry.OpenKey(registry.CURRENT_USER, runKeyPath, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return st, fmt.Errorf("reading the Run key: %w", err)
+	}
+	defer k.Close()
+	cmd, _, err := k.GetStringValue(runValueName)
+	switch {
+	case errors.Is(err, registry.ErrNotExist):
+		return st, nil
+	case err != nil:
+		return st, fmt.Errorf("reading the Run key: %w", err)
+	}
+	// A value left by a copy installed somewhere else isn't this copy
+	// starting at login; switching on points it here.
+	st.on = runCommandIs(cmd, r.exe) && !st.userOff
+	return st, nil
+}
+
+// set adds or removes the Run value. Either way it drops any switch Task
+// Manager or Settings left under StartupApproved: turning it on from the app
+// is the user's latest word, and an entry turned off is gone.
+func (r runKey) set(on bool) error {
+	if k, err := registry.OpenKey(registry.CURRENT_USER, startupApprovedKey, registry.SET_VALUE); err == nil {
+		if err := k.DeleteValue(runValueName); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			k.Close()
+			return fmt.Errorf("clearing the Startup switch: %w", err)
+		}
+		k.Close()
+	}
+
+	if !on {
+		k, err := registry.OpenKey(registry.CURRENT_USER, runKeyPath, registry.SET_VALUE)
+		if errors.Is(err, registry.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("opening the Run key: %w", err)
+		}
+		defer k.Close()
+		if err := k.DeleteValue(runValueName); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return fmt.Errorf("removing the Run value: %w", err)
+		}
+		return nil
+	}
+
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, runKeyPath, registry.SET_VALUE)
+	if err != nil {
+		return fmt.Errorf("opening the Run key: %w", err)
+	}
+	defer k.Close()
+	if err := k.SetStringValue(runValueName, runCommand(r.exe)); err != nil {
+		return fmt.Errorf("writing the Run value: %w", err)
+	}
+	return nil
+}
+
+// --- The startup task (MSIX) ---
+
+// startupTask starts Brick at login through its MSIX package's startup task.
+type startupTask struct{}
+
+func (startupTask) state() (loginState, error) {
+	state, err := startupTaskState()
+	if err != nil {
+		return loginState{}, err
+	}
+	return loginState{
+		on:       state == startupEnabled || state == startupEnabledByPolicy,
+		userOff:  state == startupDisabledByUser,
+		byPolicy: state == startupDisabledByPolicy || state == startupEnabledByPolicy,
+	}, nil
+}
+
+func (startupTask) set(on bool) error { return setStartupTask(on) }
 
 // setStartupTask turns the startup task on or off. One the user switched off
 // in Windows can't be turned back on by the app, only by the user, so that
@@ -204,12 +345,13 @@ func openStartupSettings() error {
 
 // --- Whether the user has chosen ---
 
-// The startup task's state alone can't say whether nobody has chosen yet: a
+// Neither backend's state can say whether nobody has chosen yet: a startup
 // task that was never enabled and one that was turned off both read as
-// Disabled. So the first switch, from the tray or the setup wizard, leaves a
-// mark in the registry. An MSIX app's HKCU writes land in its own package
-// store, which is fine here: only the app reads it, and it goes away with the
-// app.
+// Disabled, and a missing Run value looks the same either way. So the first
+// switch, from the tray or the setup wizard, leaves a mark in the registry. An
+// MSIX app's HKCU writes land in its own package store, which is fine here:
+// only the app reads it, and it goes away with the app. The installer build's
+// uninstaller removes it (build/windows/nsis/project.nsi).
 const chosenKeyPath = `Software\Webbite\Brick`
 const chosenValue = "StartAtLoginChosen"
 

@@ -52,4 +52,11 @@ export interface UpdateView {
      * Error explains a "failed" check, in the check's own words.
      */
     "error"?: string;
+
+    /**
+     * Download is set where updating means downloading an installer the user
+     * runs themselves (the Windows installer build), so the window offers a
+     * download rather than an update.
+     */
+    "download"?: boolean;
 }
