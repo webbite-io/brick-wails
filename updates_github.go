@@ -59,7 +59,9 @@ func (u *appUpdater) start(app *application.App, item *application.MenuItem, set
 	}
 	// The update window is a small, fixed-size prompt: it starts hidden, and
 	// UpdateService shows it when the launch check finds a newer release or
-	// when the user picks the tray's update item themselves.
+	// when the user picks the tray's update item themselves. On Windows it
+	// has an ordinary title bar and taskbar button, as the popover does (see
+	// main.go).
 	u.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "Update",
 		Title:            "Webbite Brick",
@@ -71,7 +73,6 @@ func (u *appUpdater) start(app *application.App, item *application.MenuItem, set
 		MaxHeight:        210,
 		Hidden:           true,
 		AlwaysOnTop:      true,
-		Windows:          application.WindowsWindow{HiddenOnTaskbar: true},
 		BackgroundColour: application.NewRGB(24, 24, 27),
 		URL:              "/update.html",
 	})

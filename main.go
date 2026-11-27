@@ -195,7 +195,10 @@ func main() {
 	listenForQuitRequest(app, logger)
 
 	// The popover is attached to the tray icon (Dropbox-style): hidden until
-	// the icon is clicked, no taskbar presence; closing it just hides it.
+	// the icon is clicked; closing it just hides it. On Windows it shows on the
+	// taskbar while open, like the other windows: Wails keeps a window off the
+	// taskbar by making it a tool window, whose thin title bar has no icon and
+	// looks out of place next to every other app's.
 	// It is an ordinary window otherwise, not kept above others: that never
 	// took effect on Linux (Wayland has no protocol for it), and on macOS it
 	// covered whatever window had focus.
@@ -210,7 +213,6 @@ func main() {
 		MinWidth:         420,
 		MinHeight:        650,
 		Hidden:           true,
-		Windows:          application.WindowsWindow{HiddenOnTaskbar: true},
 		BackgroundColour: application.NewRGB(24, 24, 27),
 		URL:              "/",
 	})
