@@ -326,6 +326,10 @@ WIN_INSTALLER := $(APP_NAME)-$(VERSION)-windows-$(WIN_ARCH)-setup.exe
 # on first run ("More info" → "Run anyway"). Leaves
 # dist/$(WIN_INSTALLER) and its .sha256 next to whatever `make release` left
 # there, for release-to-github to publish together.
+#
+# To add Windows to a release that's already out, build from a later commit
+# with that release's version and publish just this into it:
+#   make package-windows-installer VERSION=1.0.13 && make release-to-github
 package-windows-installer: export GOOS := windows
 package-windows-installer: check-release-env
 	@if [ "$(VERSION)" = "dev" ]; then \
@@ -338,9 +342,13 @@ package-windows-installer: check-release-env
 		exit 1; \
 	}
 	@echo "$(COLOR_BOLD)$(COLOR_BLUE)Packaging $(APP_NAME) $(VERSION) for windows/$(WIN_ARCH) (installer)...$(COLOR_RESET)"
+	@# BRICK_VERSION stamps the app with the version the installer is named
+	@# after (the Taskfile would otherwise ask git describe, which spells an
+	@# untagged commit differently), so VERSION=1.2.3 builds a 1.2.3 throughout.
 	$(WAILS3) task windows:create:nsis:installer \
 		ARCH=$(WIN_ARCH) \
 		INSTALL_SCOPE=user \
+		BRICK_VERSION=$(VERSION) \
 		PRODUCT_VERSION=$(INSTALLER_VERSION)
 	@# The installer compresses the .exe, so release-to-github can't look inside
 	@# it the way it does the AppImage: check the .exe it was built from here.
