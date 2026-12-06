@@ -144,7 +144,10 @@ func (c *Client) ListChildren(ctx context.Context, parentID string) ([]Node, err
 			return nil, err
 		}
 		var list NodeList
-		if err := c.getJSON(ctx, fmt.Sprintf("/nodes/%s/children?limit=%d&offset=%d", url.PathEscape(parentID), limit, offset), &list); err != nil {
+		// showHidden=true: without it the API follows the user's showHiddenFiles
+		// setting, and a sync must see dot-files and dot-folders regardless.
+		path := fmt.Sprintf("/nodes/%s/children?limit=%d&offset=%d&showHidden=true", url.PathEscape(parentID), limit, offset)
+		if err := c.getJSON(ctx, path, &list); err != nil {
 			return nil, err
 		}
 		all = append(all, list.Data...)
