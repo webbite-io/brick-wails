@@ -8,7 +8,6 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -461,16 +460,15 @@ func main() {
 	remote.relayout = layoutMenu
 	layoutMenu()
 	tray.AttachWindow(popover).WindowOffset(4)
-	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		// Route the click to the menu, which is what both desktops expect of
-		// a tray icon — on Linux, GNOME's AppIndicator support always reveals
-		// the menu on click and Wails' default toggle of the attached window
-		// races it (under X11 both open); on macOS, Wails' smart default
-		// binds the click to the attached window and leaves the menu on
-		// right-click alone, but a menu bar item should drop its menu on a
-		// plain click. The popover stays one item away ("Open Brick Status").
-		tray.OnClick(tray.OpenMenu)
-	}
+	// Route the click to the menu on every desktop, so left and right click
+	// both open it (right click already does: Wails' default). Wails' default
+	// for a left click toggles the attached window instead: on Linux, GNOME's
+	// AppIndicator support always reveals the menu on click and that toggle
+	// races it (under X11 both open); on macOS a menu bar item should drop its
+	// menu on a plain click; and on Windows the status window popping up on a
+	// left click hides the menu that a right click shows. The popover stays
+	// one item away ("Open Brick Status").
+	tray.OnClick(tray.OpenMenu)
 
 	updater.start(app, updateItem, func(pending bool) {
 		if updatePending.Swap(pending) != pending {
