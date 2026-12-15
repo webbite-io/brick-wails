@@ -34,6 +34,14 @@ export function InstallUpdate(): $CancellablePromise<void> {
 }
 
 /**
+ * OpenReleasesPage opens the GitHub releases page in the browser, for the
+ * user to look for a newer release themselves when a check couldn't.
+ */
+export function OpenReleasesPage(): $CancellablePromise<void> {
+    return $Call.ByID(3358642985);
+}
+
+/**
  * View returns what the window should show. The window fetches it on load, in
  * case it wasn't listening yet for the "update:view" event that set it.
  */

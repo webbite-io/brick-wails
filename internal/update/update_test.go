@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -124,8 +125,12 @@ func TestCheckServerError(t *testing.T) {
 	})
 
 	info, err := Check(context.Background(), "1.1.0")
-	if err == nil {
-		t.Fatal("expected an error")
+	var statusErr *StatusError
+	if !errors.As(err, &statusErr) {
+		t.Fatalf("expected a StatusError, got %v", err)
+	}
+	if statusErr.Code != http.StatusInternalServerError {
+		t.Errorf("StatusError.Code = %d, want %d", statusErr.Code, http.StatusInternalServerError)
 	}
 	if info != nil {
 		t.Fatalf("expected no update on error, got %+v", info)

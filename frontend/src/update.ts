@@ -48,6 +48,28 @@ function render(view: UpdateView) {
       continueBtn.textContent = "Close";
       continueBtn.focus();
       break;
+    case "badresponse": {
+      // GitHub answered with an error status (a rate limit, an outage): the
+      // status itself means nothing to the user, so point them at the
+      // releases page instead.
+      titleEl.textContent = "Couldn't check for updates";
+      const link = document.createElement("a");
+      link.href = "#";
+      link.className = "update-link";
+      link.textContent = "manually check";
+      link.onclick = (e) => {
+        e.preventDefault();
+        void UpdateService.OpenReleasesPage();
+      };
+      messageEl.replaceChildren(
+        "GitHub's API (which is serving Webbite Brick) is not responding correctly. Please ",
+        link,
+        " the repo for new releases.",
+      );
+      continueBtn.textContent = "Close";
+      continueBtn.focus();
+      break;
+    }
     case "failed":
       titleEl.textContent = "Couldn't check for updates";
       messageEl.textContent = "";

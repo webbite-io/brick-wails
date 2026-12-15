@@ -36,6 +36,21 @@ const CheckInterval = 6 * time.Hour
 // server.
 var releasesURL = "https://api.github.com/repos/webbite-io/brick-wails/releases?per_page=20"
 
+// ReleasesPageURL is the releases page a person can read, for when the API
+// behind releasesURL won't answer.
+const ReleasesPageURL = "https://github.com/webbite-io/brick-wails/releases/"
+
+// StatusError is GitHub answering the check with something other than
+// success — a rate limit (403) or an outage (5xx), say — as opposed to not
+// being reachable at all.
+type StatusError struct {
+	Code int
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("unexpected status code: %d", e.Code)
+}
+
 // Info describes an available update.
 type Info struct {
 	Current string `json:"current"`
@@ -68,7 +83,7 @@ func Check(ctx context.Context, current string) (*Info, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+		return nil, &StatusError{Code: resp.StatusCode}
 	}
 
 	var releases []struct {

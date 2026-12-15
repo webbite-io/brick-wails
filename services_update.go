@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync/atomic"
 
@@ -17,6 +18,9 @@ const (
 	updateAvailable = "available"
 	updateUpToDate  = "uptodate"
 	updateFailed    = "failed"
+	// updateBadResponse is a check GitHub answered with an error status. The
+	// window sends the user to the releases page rather than quoting it.
+	updateBadResponse = "badresponse"
 )
 
 // UpdateView is what the update window shows. Every path that opens the
@@ -75,6 +79,12 @@ func (s *UpdateService) InstallUpdate() error {
 	return s.install()
 }
 
+// OpenReleasesPage opens the GitHub releases page in the browser, for the
+// user to look for a newer release themselves when a check couldn't.
+func (s *UpdateService) OpenReleasesPage() error {
+	return s.app.Browser.OpenURL(update.ReleasesPageURL)
+}
+
 // checkOnStartup runs the check at launch: silent unless there's something to
 // offer, and then it opens the window as well as badging the tray, since
 // someone who has just started the app is the likeliest to accept an update.
@@ -99,7 +109,10 @@ func (s *UpdateService) checkOnDemand() {
 	s.show()
 
 	info, err := s.check()
+	var statusErr *update.StatusError
 	switch {
+	case errors.As(err, &statusErr):
+		s.setView(&UpdateView{State: updateBadResponse, Current: s.version})
 	case err != nil:
 		s.setView(&UpdateView{State: updateFailed, Current: s.version, Error: err.Error()})
 	case info == nil:
