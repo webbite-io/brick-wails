@@ -1,6 +1,7 @@
 import {Events, Window} from "@wailsio/runtime";
 import {RemoteControlService, SyncService} from "../bindings/github.com/webbite-io/brick-wails";
 import {actionForState, hidesPopoverForState, STATE_LABELS} from "./status";
+import {activityPresentation, type ActivityIcon} from "./activity";
 
 const stateDot = document.getElementById('state-dot')! as HTMLSpanElement;
 const stateLabel = document.getElementById('state-label')! as HTMLSpanElement;
@@ -30,32 +31,19 @@ const TRASH_PATHS = [
     'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
 ];
 
-// Text label shown after the icon for each activity kind. Kinds without an
-// entry (move, move-folder) render with just the icon and the file path.
-const ACTIVITY_TEXT_LABELS: Record<string, string> = {
-    upload: 'Uploaded',
-    update: 'Updated',
-    download: 'Downloaded',
-    trash: 'Removed',
-    'trash-folder': 'Removed folder',
-    remove: 'Removed',
-    'remove-folder': 'Removed folder',
-    'keep-both': 'Kept both copies of',
-};
-
-// Lucide icon (as path data) shown for each activity kind. Kinds without an
-// entry (keep-both) fall back to a plain glyph in the same icon slot.
-const ACTIVITY_ICON_PATHS: Record<string, string[]> = {
-    upload: ARROW_UP_PATHS,
-    update: ARROW_UP_PATHS,
-    download: ARROW_DOWN_PATHS,
+// Lucide icon (as path data) for each activity icon (see activity.ts). Icons
+// without an entry (copy, warning) are a plain glyph in the same slot.
+const ACTIVITY_ICON_PATHS: Partial<Record<Exclude<ActivityIcon, null>, string[]>> = {
+    up: ARROW_UP_PATHS,
+    down: ARROW_DOWN_PATHS,
+    move: ARROW_RIGHT_PATHS,
     trash: TRASH_PATHS,
-    'trash-folder': TRASH_PATHS,
-    remove: TRASH_PATHS,
-    'remove-folder': TRASH_PATHS,
 };
 
-const MOVE_ACTIVITY_KINDS = new Set(['move', 'move-folder']);
+const ACTIVITY_ICON_GLYPHS: Partial<Record<Exclude<ActivityIcon, null>, string>> = {
+    copy: '⧉',
+    warning: '⚠',
+};
 
 function createIcon(paths: string[]): SVGSVGElement {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -189,16 +177,14 @@ function renderActivity() {
     if (finishing) activityList.appendChild(inFlightRow(finishing));
 
     for (const event of activityEvents) {
+        const shown = activityPresentation(event);
         let icon: SVGSVGElement | string | null = null;
-        if (MOVE_ACTIVITY_KINDS.has(event.kind)) {
-            icon = createIcon(ARROW_RIGHT_PATHS);
-        } else if (ACTIVITY_ICON_PATHS[event.kind]) {
-            icon = createIcon(ACTIVITY_ICON_PATHS[event.kind]);
-        } else if (event.kind === 'keep-both') {
-            icon = '⧉';
+        if (shown.icon && ACTIVITY_ICON_PATHS[shown.icon]) {
+            icon = createIcon(ACTIVITY_ICON_PATHS[shown.icon]!);
+        } else if (shown.icon) {
+            icon = ACTIVITY_ICON_GLYPHS[shown.icon] ?? null;
         }
-        const label = ACTIVITY_TEXT_LABELS[event.kind];
-        activityList.appendChild(activityRow(icon, label ? `${label} ${event.relPath}` : event.relPath));
+        activityList.appendChild(activityRow(icon, shown.text));
     }
 
     if (!inFlight && !finishing && activityEvents.length === 0) {

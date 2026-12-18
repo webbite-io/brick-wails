@@ -108,6 +108,8 @@ type agentServer struct {
 	secret        string
 	sc            *storage.Client
 	remoteControl bool
+	// kinds names a package a download skips; nil gives generic words.
+	kinds *storage.PackageKinds
 	// ctx is the sync session's context. Async transfers run under it rather
 	// than their request's, so they outlive the request but stop when brick
 	// shuts down.
@@ -1521,7 +1523,11 @@ const agentClientType = "brick-desktop"
 
 // Options configure Run.
 type Options struct {
-	Storage       *storage.Client
+	Storage *storage.Client
+	// Kinds is the account's package-kind registry, shared with the sync
+	// engine, for what a package skipped in a download is called. nil gives
+	// generic words.
+	Kinds         *storage.PackageKinds
 	Tokens        *auth.TokenSource
 	ClientID      string
 	Roots         []AgentRoot
@@ -1547,6 +1553,7 @@ func Run(ctx context.Context, o Options) error {
 	secret := newAgentSecret()
 	a := startAgentServer(ctx, o.Roots, secret, o.Storage, o.RemoteControl, o.HistoryLimit, o.Settings)
 	a.logf = logf
+	a.kinds = o.Kinds
 	a.version = o.Version
 	if o.RemoteControl {
 		logf("Remote control enabled (roots: %s)", formatAgentRoots(o.Roots))

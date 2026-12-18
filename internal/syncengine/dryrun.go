@@ -9,7 +9,8 @@ import (
 	"github.com/webbite-io/brick-wails/internal/storage"
 )
 
-// Ported from brick-cli sync.go: dryRunClassify, runSyncDryRun.
+// Ported from brick-cli sync.go: dryRunClassify, runSyncDryRun (packages:
+// sync_packages.go @ 3f4ebe5).
 
 // Change is one pending change a dry run found: the file, and what a real
 // pass would do to it.
@@ -24,22 +25,31 @@ type Change struct {
 // direction, and the sync-state file is never saved. It runs the same tree
 // comparison and content-MD5 verification the real pass uses (see
 // verifyUnsyncedFileMatches), then classifies each file instead of acting on
-// it. The result is sorted by path.
+// it. The result is sorted by path, after any old package folders it would
+// clean up (see migratePackageFolders).
 func (e *Engine) DryRun(ctx context.Context) ([]Change, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	remoteFiles, _, _, err := e.buildRemoteTree(ctx)
+	if _, err := e.kinds.RefreshIfStale(ctx); err != nil {
+		e.logf("%v", err)
+	}
+	remoteFiles, remoteFolders, _, err := e.buildRemoteTree(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("could not read remote files: %w", err)
 	}
+	e.remoteTreeIDToRel = buildRemoteIDIndex(remoteFiles, remoteFolders)
 	localFiles, _, err := e.buildLocalTree()
 	if err != nil {
 		return nil, fmt.Errorf("could not read local files: %w", err)
 	}
+	// What a real pass would clean up after a client that synced packages as
+	// folders. Changes only the in-memory state, which a dry run never saves.
+	migrationNotes, _ := e.migratePackageFolders(remoteFiles, localFiles, true)
 	// Same content-MD5 comparison the real pass would make, so a dry run
 	// reports the same skip decisions it would actually make.
 	verifiedIdentical := e.verifyUnsyncedFileMatches(remoteFiles, localFiles)
+	e.planDryRunPointers(ctx, remoteFiles, localFiles)
 
 	keys := map[string]struct{}{}
 	for k := range remoteFiles {
@@ -57,7 +67,7 @@ func (e *Engine) DryRun(ctx context.Context) ([]Change, error) {
 	}
 	sort.Strings(rels)
 
-	var changes []Change
+	changes := migrationNotes
 	for _, rel := range rels {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -84,6 +94,9 @@ func (e *Engine) DryRun(ctx context.Context) ([]Change, error) {
 func (e *Engine) dryRunClassify(rel string, remoteFiles map[string]storage.Node, localFiles map[string]int64, verifiedIdentical map[string]bool) (label string, ok bool) {
 	if isExcludedPath(rel, e.excludeDirs) {
 		return "", false
+	}
+	if label, ok, handled := e.dryRunPackageLabel(rel, remoteFiles, localFiles); handled {
+		return label, ok
 	}
 
 	abs := filepath.Join(e.folder, filepath.FromSlash(rel))

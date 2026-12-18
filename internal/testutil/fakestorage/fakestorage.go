@@ -4,6 +4,12 @@
 // download (with Range)/upload/replace with ETags, node lookup, check-updates with a server clock and
 // cursor pagination, quota, and client deregistration. Test helpers
 // manipulate the tree "server-side" (as another device or the webapp would).
+//
+// It also models brick-api's packages (folders an app owns as one document,
+// see PutPackage): rename/move (PATCH), restore, copy (cloning a package's
+// contents, or failing with CopyStatus as when the app can't), the
+// package-kind registry (SetPackageKinds), read-only package contents, and
+// the refusal of pointer-file uploads.
 package fakestorage
 
 import (
@@ -46,7 +52,31 @@ type Node struct {
 	// node now lives. Set on serialization by withPathLocked; the stored node
 	// never carries one, so a move only has to update ParentID/Name.
 	Path string `json:"path,omitempty"`
+	// PackageKind marks a package; AppURL (set on serialization) opens it.
+	// PackageID is set on every node inside a package, at any depth, and is
+	// filled from the parent when a node is created, as brick-api does.
+	PackageKind string `json:"packageKind,omitempty"`
+	AppURL      string `json:"appUrl,omitempty"`
+	PackageID   string `json:"packageId,omitempty"`
 }
+
+// PackageKind is one entry of the package-kind registry, as GET
+// /package-kinds serves it (the subset the clients read).
+type PackageKind struct {
+	Kind       string `json:"kind"`
+	App        string `json:"app,omitempty"`
+	Noun       string `json:"noun,omitempty"`
+	NounPlural string `json:"nounPlural,omitempty"`
+	PointerExt string `json:"pointerExt,omitempty"`
+	AppURL     string `json:"appUrl,omitempty"`
+}
+
+// AppURLBase is the start of every package's appUrl here: the package's id
+// follows it.
+const AppURLBase = "https://write.example/d/"
+
+// WriteDoc is a Webbite Write document's registry entry.
+var WriteDoc = PackageKind{Kind: "writer.doc", App: "Webbite Write", Noun: "document", NounPlural: "documents", PointerExt: ".wdoc", AppURL: AppURLBase + "{nodeId}"}
 
 type node struct {
 	Node
@@ -67,16 +97,22 @@ type Server struct {
 	// client asked for — the knob for forcing a multi-page feed from a handful
 	// of changed nodes, e.g. to drive a client past its own page budget.
 	PageLimit int
-
-	mu       sync.Mutex
-	nodes    map[string]*node
-	nextID   int
-	clock    int64
-	quota    int64
-	failNext map[string]int // "METHOD /suffix" prefix → remaining failures
-	failCode map[string]int // the status failNext answers with; 500 if unset
+	mu        sync.Mutex
+	kinds     []PackageKind
+	// copyStatus, when set, answers every copy of a package with it; see
+	// SetCopyStatus.
+	copyStatus int
+	nodes      map[string]*node
+	nextID     int
+	clock      int64
+	quota      int64
+	failNext   map[string]int // "METHOD /suffix" prefix → remaining failures
+	failCode   map[string]int // the status failNext answers with; 500 if unset
 
 	requests map[string]int
+	// writes logs every request that changes something, as "METHOD /path"
+	// plus, for a JSON body, " " and the body (see TakeWrites).
+	writes []string
 }
 
 // New starts a fake for accountID with an empty root ("root").
@@ -173,7 +209,138 @@ func (s *Server) pathOfLocked(n *node) string {
 func (s *Server) withPathLocked(n *node) Node {
 	out := n.Node
 	out.Path = s.pathOfLocked(n)
+	if out.PackageKind != "" {
+		out.AppURL = AppURLBase + out.ID
+	}
 	return out
+}
+
+// newNodeLocked adds a node under its ParentID, filling PackageID from the
+// parent as brick-api does.
+func (s *Server) newNodeLocked(n Node) *node {
+	n.PackageID = ""
+	if p := s.nodes[n.ParentID]; p != nil {
+		n.PackageID = p.PackageID
+		if p.PackageKind != "" {
+			n.PackageID = p.ID
+		}
+	}
+	nn := &node{Node: n, changedAt: s.tick()}
+	s.nodes[nn.ID] = nn
+	return nn
+}
+
+// inPackageLocked reports whether id is a package or inside one: what
+// brick-api's skipPackageContents leaves out of a listing, and where it
+// refuses writes.
+func (s *Server) inPackageLocked(id string) bool {
+	n := s.nodes[id]
+	return n != nil && (n.PackageKind != "" || n.PackageID != "")
+}
+
+// SetPackageKinds replaces the registry GET /package-kinds serves. Its
+// version changes whenever the entries do.
+func (s *Server) SetPackageKinds(kinds ...PackageKind) {
+	s.mu.Lock()
+	s.kinds = append([]PackageKind(nil), kinds...)
+	s.mu.Unlock()
+}
+
+// SetCopyStatus makes every later copy of a package fail with status (0:
+// succeed again), as brick-api answers 502 when the package's app can't
+// clone it.
+func (s *Server) SetCopyStatus(status int) {
+	s.mu.Lock()
+	s.copyStatus = status
+	s.mu.Unlock()
+}
+
+// PutPackage creates a package of kind at a slash path (creating parents),
+// holding the given assets (name -> content), and returns its node ID.
+func (s *Server) PutPackage(path, kind string, assets map[string]string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	parts := split(path)
+	parent := s.mkdirAllLocked(strings.Join(parts[:len(parts)-1], "/"))
+	pkg := s.newNodeLocked(Node{ID: s.newID(), ParentID: parent.ID, Name: parts[len(parts)-1], NodeType: "folder", PackageKind: kind, UpdatedAt: time.Now()})
+	names := make([]string, 0, len(assets))
+	for name := range assets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		data := []byte(assets[name])
+		a := s.newNodeLocked(Node{ID: s.newID(), ParentID: pkg.ID, Name: name, NodeType: "file", SizeBytes: int64(len(data)), ContentMD5: md5Hex(data), Etag: s.newEtag(), UpdatedAt: time.Now()})
+		a.data = data
+	}
+	return pkg.ID
+}
+
+// Node returns the node with id, trashed or not.
+func (s *Server) Node(id string) (Node, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, ok := s.nodes[id]
+	if !ok {
+		return Node{}, false
+	}
+	return s.withPathLocked(n), true
+}
+
+// Rename renames the node at path in place, as the webapp would.
+func (s *Server) Rename(path, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.lookupLocked(path)
+	if n == nil {
+		panic("fakestorage.Rename: no node at " + path)
+	}
+	n.Name = name
+	n.changedAt = s.tick()
+}
+
+// SetTrashed trashes or restores (in place) the node id and its subtree.
+func (s *Server) SetTrashed(id string, trashed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if trashed {
+		s.softDeleteLocked(id)
+		return
+	}
+	s.restoreLocked(id)
+}
+
+func (s *Server) restoreLocked(id string) {
+	t := s.tick()
+	var mark func(id string)
+	mark = func(id string) {
+		n := s.nodes[id]
+		n.IsDeleted = false
+		n.changedAt = t
+		for cid, c := range s.nodes {
+			if c.ParentID == id && c.IsDeleted {
+				mark(cid)
+			}
+		}
+	}
+	mark(id)
+}
+
+// isPointerUpload sniffs data as brick-api's pointer-upload guard does: under
+// 4 KiB, JSON, declaring type "webbite.package".
+func isPointerUpload(data []byte) bool {
+	if len(data) >= 4<<10 {
+		return false
+	}
+	var p struct {
+		Type string `json:"type"`
+	}
+	trimmed := bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))
+	return len(trimmed) > 0 && trimmed[0] == '{' && json.Unmarshal(trimmed, &p) == nil && p.Type == "webbite.package"
+}
+
+func apiError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"code": code, "error": msg})
 }
 
 func (s *Server) mkdirAllLocked(path string) *node {
@@ -341,7 +508,10 @@ func (s *Server) Paths() []string {
 				continue
 			}
 			p := prefix + n.Name
-			if n.NodeType == "folder" {
+			if n.PackageKind != "" {
+				// One item: its contents belong to its app.
+				out = append(out, p+" [package]")
+			} else if n.NodeType == "folder" {
 				out = append(out, p+"/")
 				walk(n.ID, p+"/")
 			} else {
@@ -381,6 +551,17 @@ func (s *Server) Requests(prefix string) int {
 	return total
 }
 
+// TakeWrites returns the writes logged since the last call, and clears them:
+// "METHOD /path" for each request that changes something, followed by its
+// JSON body, if it had one ("PATCH /nodes/n3 {\"name\":\"B\"}").
+func (s *Server) TakeWrites() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.writes
+	s.writes = nil
+	return w
+}
+
 // ResetRequests clears the request counters.
 func (s *Server) ResetRequests() {
 	s.mu.Lock()
@@ -408,6 +589,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	rest := strings.TrimPrefix(r.URL.Path, base)
 	key := r.Method + " " + rest
+
+	if r.Method != "GET" && r.Method != "HEAD" {
+		entry := key
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			body, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			var compact bytes.Buffer
+			if json.Compact(&compact, body) == nil {
+				entry += " " + compact.String()
+			}
+		}
+		s.mu.Lock()
+		s.writes = append(s.writes, entry)
+		s.mu.Unlock()
+	}
 
 	s.mu.Lock()
 	s.requests[key]++
@@ -452,6 +648,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && rest == "/check-updates":
 		s.checkUpdates(w, r)
 
+	case r.Method == "GET" && rest == "/package-kinds":
+		s.mu.Lock()
+		kinds := append([]PackageKind{}, s.kinds...)
+		s.mu.Unlock()
+		b, _ := json.Marshal(kinds)
+		writeJSON(w, 200, map[string]any{"version": md5Hex(b), "data": kinds})
+
 	case r.Method == "GET" && strings.HasPrefix(rest, "/nodes/") && strings.HasSuffix(rest, "/children"):
 		id := strings.TrimSuffix(strings.TrimPrefix(rest, "/nodes/"), "/children")
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -459,11 +662,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if limit <= 0 {
 			limit = 200
 		}
+		skipPkg, _ := strconv.ParseBool(r.URL.Query().Get("skipPackageContents"))
 		s.mu.Lock()
 		var kids []Node
-		for _, n := range s.nodes {
-			if n.ParentID == id && !n.IsDeleted && n.ID != "root" {
-				kids = append(kids, s.withPathLocked(n))
+		if !skipPkg || !s.inPackageLocked(id) {
+			for _, n := range s.nodes {
+				if n.ParentID == id && !n.IsDeleted && n.ID != "root" {
+					kids = append(kids, s.withPathLocked(n))
+				}
 			}
 		}
 		s.mu.Unlock()
@@ -503,16 +709,29 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.mu.Lock()
+		if s.inPackageLocked(body.ParentID) {
+			s.mu.Unlock()
+			apiError(w, 403, "PACKAGE_CONTENTS_READ_ONLY", "package contents are read-only")
+			return
+		}
 		if s.childLocked(body.ParentID, body.Name) != nil {
 			s.mu.Unlock()
 			writeJSON(w, 409, map[string]string{"error": "conflict"})
 			return
 		}
-		n := &node{Node: Node{ID: s.newID(), ParentID: body.ParentID, Name: body.Name, NodeType: "folder", UpdatedAt: time.Now()}, changedAt: s.tick()}
-		s.nodes[n.ID] = n
+		n := s.newNodeLocked(Node{ID: s.newID(), ParentID: body.ParentID, Name: body.Name, NodeType: "folder", UpdatedAt: time.Now()})
 		out := s.withPathLocked(n)
 		s.mu.Unlock()
 		writeJSON(w, 201, out)
+
+	case r.Method == "PATCH" && strings.HasPrefix(rest, "/nodes/"):
+		s.updateNode(w, r, strings.TrimPrefix(rest, "/nodes/"))
+
+	case r.Method == "POST" && strings.HasPrefix(rest, "/nodes/") && strings.HasSuffix(rest, "/restore"):
+		s.restoreNode(w, r, strings.TrimSuffix(strings.TrimPrefix(rest, "/nodes/"), "/restore"))
+
+	case r.Method == "POST" && strings.HasPrefix(rest, "/nodes/") && strings.HasSuffix(rest, "/copy"):
+		s.copyNode(w, r, strings.TrimSuffix(strings.TrimPrefix(rest, "/nodes/"), "/copy"))
 
 	case r.Method == "DELETE" && strings.HasPrefix(rest, "/nodes/"):
 		id := strings.TrimPrefix(rest, "/nodes/")
@@ -523,6 +742,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		if n.PackageID != "" {
+			s.mu.Unlock()
+			apiError(w, 403, "PACKAGE_CONTENTS_READ_ONLY", "package contents are read-only")
+			return
+		}
 		s.softDeleteLocked(id)
 		s.mu.Unlock()
 		w.WriteHeader(204)
@@ -530,14 +754,23 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && rest == "/files":
 		data, _ := io.ReadAll(r.Body)
 		parentID, name := r.Header.Get("X-Parent-ID"), r.Header.Get("X-Filename")
+		if isPointerUpload(data) {
+			apiError(w, 400, "PACKAGE_POINTER_UPLOAD", "a package's pointer file can't be uploaded")
+			return
+		}
 		s.mu.Lock()
 		if _, ok := s.nodes[parentID]; !ok {
 			s.mu.Unlock()
 			http.Error(w, "parent not found", 404)
 			return
 		}
-		n := &node{Node: Node{ID: s.newID(), ParentID: parentID, Name: name, NodeType: "file", SizeBytes: int64(len(data)), ContentMD5: md5Hex(data), Etag: s.newEtag(), UpdatedAt: time.Now()}, data: data, changedAt: s.tick()}
-		s.nodes[n.ID] = n
+		if s.inPackageLocked(parentID) {
+			s.mu.Unlock()
+			apiError(w, 403, "PACKAGE_CONTENTS_READ_ONLY", "package contents are read-only")
+			return
+		}
+		n := s.newNodeLocked(Node{ID: s.newID(), ParentID: parentID, Name: name, NodeType: "file", SizeBytes: int64(len(data)), ContentMD5: md5Hex(data), Etag: s.newEtag(), UpdatedAt: time.Now()})
+		n.data = data
 		out := s.withPathLocked(n)
 		s.mu.Unlock()
 		writeJSON(w, 201, map[string]any{"node": out})
@@ -562,8 +795,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("ETag", `"`+etag+`"`)
 			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 		case "PUT":
+			readOnly := n.PackageID != ""
 			s.mu.Unlock()
 			data, _ := io.ReadAll(r.Body)
+			if isPointerUpload(data) {
+				apiError(w, 400, "PACKAGE_POINTER_UPLOAD", "a package's pointer file can't be uploaded")
+				return
+			}
+			if readOnly {
+				apiError(w, 403, "PACKAGE_CONTENTS_READ_ONLY", "package contents are read-only")
+				return
+			}
 			s.mu.Lock()
 			n.data = data
 			n.SizeBytes = int64(len(data))
@@ -608,7 +850,8 @@ func (s *Server) checkUpdates(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	var changed []*node
 	for _, n := range s.nodes {
-		if n.changedAt >= since && n.ID != "root" {
+		// A package's own row is reported; its contents never are.
+		if n.changedAt >= since && n.ID != "root" && n.PackageID == "" {
 			changed = append(changed, n)
 		}
 	}
@@ -638,4 +881,127 @@ func (s *Server) checkUpdates(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	writeJSON(w, 200, map[string]any{"data": page, "count": len(page), "serverTime": serverTime, "nextCursor": next})
+}
+
+// updateNode is PATCH /nodes/{id}: rename and/or move, 409 when the name is
+// taken in the destination, 403 for a package's contents.
+func (s *Server) updateNode(w http.ResponseWriter, r *http.Request, id string) {
+	var body struct {
+		Name     *string `json:"name"`
+		ParentID *string `json:"parentId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, ok := s.nodes[id]
+	if !ok || n.IsDeleted {
+		http.NotFound(w, r)
+		return
+	}
+	name, parent := n.Name, n.ParentID
+	if body.Name != nil {
+		name = *body.Name
+	}
+	if body.ParentID != nil {
+		parent = *body.ParentID
+	}
+	if n.PackageID != "" || s.inPackageLocked(parent) {
+		apiError(w, 403, "PACKAGE_CONTENTS_READ_ONLY", "package contents are read-only")
+		return
+	}
+	if name == "" || strings.ContainsAny(name, "/\x00") {
+		apiError(w, 400, "INVALID_NAME", "invalid name")
+		return
+	}
+	if _, ok := s.nodes[parent]; !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if c := s.childLocked(parent, name); c != nil && c.ID != n.ID {
+		writeJSON(w, 409, map[string]string{"error": "conflict"})
+		return
+	}
+	n.Name, n.ParentID = name, parent
+	n.changedAt = s.tick()
+	writeJSON(w, 200, s.withPathLocked(n))
+}
+
+// restoreNode is POST /nodes/{id}/restore: out of the trash, with its
+// subtree, into body.parentId (the root when absent).
+func (s *Server) restoreNode(w http.ResponseWriter, r *http.Request, id string) {
+	var body struct {
+		ParentID string `json:"parentId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, ok := s.nodes[id]
+	if !ok || !n.IsDeleted {
+		http.NotFound(w, r)
+		return
+	}
+	parent := cmp.Or(body.ParentID, "root")
+	if s.childLocked(parent, n.Name) != nil {
+		writeJSON(w, 409, map[string]string{"error": "conflict"})
+		return
+	}
+	n.ParentID = parent
+	s.restoreLocked(id)
+	writeJSON(w, 200, s.withPathLocked(n))
+}
+
+// copyNode is POST /nodes/{id}/copy: the node (and, for a folder or package,
+// its subtree) into body.parentId as body.name. A package's copy clones its
+// contents, unless CopyStatus makes it fail as its app would.
+func (s *Server) copyNode(w http.ResponseWriter, r *http.Request, id string) {
+	var body struct {
+		ParentID string `json:"parentId"`
+		Name     string `json:"name"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	src, ok := s.nodes[id]
+	if !ok || src.IsDeleted {
+		http.NotFound(w, r)
+		return
+	}
+	if src.PackageKind != "" && s.copyStatus != 0 {
+		apiError(w, s.copyStatus, "PACKAGE_CLONE_FAILED", "the package's app could not clone it")
+		return
+	}
+	if s.inPackageLocked(body.ParentID) {
+		apiError(w, 403, "PACKAGE_CONTENTS_READ_ONLY", "package contents are read-only")
+		return
+	}
+	name := cmp.Or(body.Name, src.Name)
+	if s.childLocked(body.ParentID, name) != nil {
+		writeJSON(w, 409, map[string]string{"error": "conflict"})
+		return
+	}
+	var clone func(src *node, parentID, name string) *node
+	clone = func(src *node, parentID, name string) *node {
+		c := src.Node
+		c.ID, c.ParentID, c.Name, c.UpdatedAt = s.newID(), parentID, name, time.Now()
+		if c.NodeType == "file" {
+			c.Etag = s.newEtag()
+		}
+		cn := s.newNodeLocked(c)
+		cn.data = append([]byte(nil), src.data...)
+		var kids []*node
+		for _, k := range s.nodes {
+			if k.ParentID == src.ID && !k.IsDeleted {
+				kids = append(kids, k)
+			}
+		}
+		sort.Slice(kids, func(i, j int) bool { return kids[i].Name < kids[j].Name })
+		for _, k := range kids {
+			clone(k, cn.ID, k.Name)
+		}
+		return cn
+	}
+	writeJSON(w, 201, s.withPathLocked(clone(src, body.ParentID, name)))
 }

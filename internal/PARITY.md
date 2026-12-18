@@ -50,11 +50,19 @@ do not "re-sync" these away:
 | `syncengine` status/activity/pause | `sync.go`: `setState` … `statusSnapshot`, `setPaused`, `checkInterrupted` | logging via `Sink` |
 | `lock` | `lock.go`, `lock_unix.go`, `lock_windows.go` | same file path → mutual exclusion with the CLI |
 | `agent` | `agent.go`, `agent_transfers.go`, `agent_batch.go`, `agent_download_batch.go`, `agent_client_batch.go`, `agent_settings.go` (and their tests) | synced at `54eafd2`, same file names; log lines go to `Options.Logf`, the tunnel starts from `Run(Options)`, `clientType` is `brick-desktop`, no `--agent-root` flag |
+| Packages: `storage.Node.PackageKind`/`AppURL`/`PackageID`/`IsPackage`, `ListChildren`'s `skipPackageContents`, `CreateFolder`/`TopFolders` skipping packages, `storage.GetNodeIncludingTrashed`, `UpdateNode`, `RestoreNode`, `CopyNode`, `StatusCode`, `WithFreeTitle` (`storage/packages.go`) | `sync.go`: `storageNode`, `isPackage`, `listChildren`, `createFolder`, `folderSummary`; `sync_packages.go`: `getNodeIncludingTrashed`, `nodeJSONCall`, `updateNode`, `restoreNode`, `copyNode`, `storageStatus`, `withFreeTitle` | synced at `3f4ebe5`; the virtual-entry fields (`pkgTitle`, `pkgFolderRel`, `pointer`) are exported here as `PkgTitle`, `PkgFolderRel`, `Pointer` (tagged `json:"-"`) because the engine is another package |
+| `storage.PackageKinds`, `NewPackageKinds`, `PackageKindsCachePath`, `FallbackPointerExt` (`storage/packagekinds.go`) | `packagekinds.go` | synced at `3f4ebe5`; same `package-kinds-<accountId>.json` cache file. Not process-global (`packageKindsFor`): the runner makes one per session and hands it to the engine (`Config.Kinds`) and agent (`Options.Kinds`). Fetch failures are returned for the caller to log rather than logged inside |
+| `syncengine` pointer format (`pointer.go`): `EncodePointer`, `ParsePointer`, `ReadPointerFile`, `pointerName`, `isPointerNameFor`, …; `PointerURL` | `pointer.go`; `PointerURL` is `runOpenCmd`'s check | synced at `3f4ebe5`; **bytes must stay identical**, or a pointer written by one client looks edited to the other (`TestPointerFormat`) |
+| `syncengine` packages (`packages.go`): `packageEntry`, `namePackages`, `writePointer`, `reconcilePackageFile`, `planLocalPointers`, `reconcileLocalPointers`, `movePackageTo`, `copyPackageTo`, `placePackage`, `isUnsyncablePointer`, `migratePackageFolders`, `dryRunPackageLabel`, …; the package hooks in `buildRemoteTree`, `applyRemoteDelta`, `applyRemoteFileMoves`, `fetchRemoteTree` (registry refresh), `reconcileAll` (migration, pass 0b), `reconcileFile`, `DryRun` | `sync_packages.go`; the package hooks in `sync.go` | synced at `3f4ebe5`; **semantics must stay identical** — `syncengine/packages_test.go` ports `sync_packages_test.go`. Log lines drop the TUI icons, as elsewhere here; package activity events carry the kind's noun (`ActivityEvent.Noun`) for the activity UI; the dry run returns the migration notes as `Change`s instead of printing them |
+| `agent` batch download skipping packages (`downloadResolver.skipPackage`) | `agent_download_batch.go` | synced at `3f4ebe5` |
 | `onboarding.Flow` | `sync.go`: `prepareSync`, `ensureStorageSyncFolder`, `promptForSyncFolder`, `promptCreateFolder`, `promptConflictMode`, `runSyncScopeOnboarding`, `promptForRemoteControl`; `auth.go`: `ensureAuthenticated`, `selectAccount` | wizard copy mirrors the CLI prompts |
 
 Not ported (CLI-only): `tui.go`, `live.go`, `daemon_*.go`, `transfer.go`'s
-upload/download commands (its storage client methods are ported), update check, uninstall, restart, switch-accounts,
-selective-sync editing after onboarding.
+upload/download commands (its storage client methods are ported; so `brick
+download -r`'s package skip has no counterpart), `brick open` (the app's
+counterpart is double-clicking a pointer, once file associations exist: see
+the going-live plan, section 7.4 step 2), update check, uninstall, restart,
+switch-accounts, selective-sync editing after onboarding.
 
 Gone from both: the local status/control API (server here, client + server in
 brick-cli) and the CLI's `--self-test`. `onboarding.Flow.Route` still performs

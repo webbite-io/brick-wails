@@ -60,7 +60,8 @@ type downloadBatchFile struct {
 type downloadResolver struct {
 	ctx       context.Context
 	sc        *storage.Client
-	localDir  string // absolute, or "" for a dry run without one
+	kinds     *storage.PackageKinds // names a skipped package; nil gives generic words
+	localDir  string                // absolute, or "" for a dry run without one
 	recursive bool
 	seen      map[string]bool // node ids (or source paths) taken so far
 	dests     map[string]bool // local paths taken so far
@@ -70,7 +71,7 @@ type downloadResolver struct {
 
 func (a *agentServer) resolveDownloadBatch(ctx context.Context, ids []string, localDir string, recursive bool) ([]downloadBatchFile, []batchSkip, error) {
 	dr := &downloadResolver{
-		ctx: ctx, sc: a.sc, localDir: localDir, recursive: recursive,
+		ctx: ctx, sc: a.sc, kinds: a.kinds, localDir: localDir, recursive: recursive,
 		seen: map[string]bool{}, dests: map[string]bool{},
 	}
 	for _, id := range ids {
@@ -103,6 +104,10 @@ func (dr *downloadResolver) addNode(id string) error {
 	}
 	if node.IsDeleted {
 		dr.skip(node.Name, "not_found", "The node is in the trash.")
+		return nil
+	}
+	if node.IsPackage() {
+		dr.skipPackage(*node, "")
 		return nil
 	}
 	switch node.NodeType {
@@ -169,6 +174,10 @@ func (dr *downloadResolver) addTree(folder storage.Node) error {
 				if ch.IsDeleted {
 					continue
 				}
+				if ch.IsPackage() {
+					dr.skipPackage(ch, cur.dir)
+					continue
+				}
 				switch ch.NodeType {
 				case "folder":
 					if !validLocalName(ch.Name) {
@@ -185,6 +194,17 @@ func (dr *downloadResolver) addTree(folder storage.Node) error {
 		}
 	}
 	return nil
+}
+
+// skipPackage reports package node (in dir) as skipped: a package is one
+// document whose contents belong to its app, so it is never walked into nor
+// downloaded here. The message names its kind and where it opens.
+func (dr *downloadResolver) skipPackage(node storage.Node, dir string) {
+	msg := fmt.Sprintf("It is a %s (%s), which opens in its app", dr.kinds.Noun(node.PackageKind), node.PackageKind)
+	if node.AppURL != "" {
+		msg += " at " + node.AppURL
+	}
+	dr.skip(path.Join(dir, node.Name), "package", msg+".")
 }
 
 func (dr *downloadResolver) addNodeFile(node storage.Node, dir string) error {

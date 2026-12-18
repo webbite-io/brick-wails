@@ -4,12 +4,20 @@
 /**
  * ActivityEvent is one recent-activity entry. Kinds: upload, update,
  * download, trash, trash-folder, remove, remove-folder, move, move-folder,
- * keep-both.
+ * keep-both; and for packages (see packages.go): add-package, move-package,
+ * copy-package, copy-package-failed, trash-package, remove-package,
+ * reject-pointer.
  */
 export interface ActivityEvent {
     "kind": string;
     "relPath": string;
     "at": string;
+
+    /**
+     * Noun is what the package an event is about is called ("document",
+     * "item"), from the package-kind registry; empty for a file or folder.
+     */
+    "noun"?: string;
 }
 
 /**

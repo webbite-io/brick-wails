@@ -38,7 +38,29 @@ type Node struct {
 	// without any extra request: the node from ListChildren already carries
 	// its own hash, so there's nothing left to ask the server.
 	ContentMD5 string `json:"contentMd5,omitempty"`
+	// PackageKind is set on a package: a folder an app owns as one document
+	// ("writer.doc" is a Webbite Write document). Sync shows one as a pointer
+	// file and never walks into it (see syncengine's packages.go). AppURL
+	// opens it in its app. PackageID is set on a node inside a package, at
+	// any depth.
+	PackageKind string `json:"packageKind,omitempty"`
+	AppURL      string `json:"appUrl,omitempty"`
+	PackageID   string `json:"packageId,omitempty"`
+
+	// Set only on the sync engine's virtual pointer entries in its remote
+	// tree (syncengine's packageEntry), never by the API: the package's own
+	// title and folder path, and the pointer file's canonical content.
+	// brick-cli keeps these unexported on its storageNode; they are exported
+	// here only because the engine lives in another package.
+	PkgTitle     string `json:"-"`
+	PkgFolderRel string `json:"-"`
+	Pointer      string `json:"-"`
 }
+
+// IsPackage reports whether n is a package (of any kind). Client code
+// compares PackageKind only to empty: everything that differs between kinds
+// comes from the package-kind registry (PackageKinds).
+func (n *Node) IsPackage() bool { return n.PackageKind != "" }
 
 // NodeList is a paginated list response.
 type NodeList struct {
@@ -146,7 +168,10 @@ func (c *Client) ListChildren(ctx context.Context, parentID string) ([]Node, err
 		var list NodeList
 		// showHidden=true: without it the API follows the user's showHiddenFiles
 		// setting, and a sync must see dot-files and dot-folders regardless.
-		path := fmt.Sprintf("/nodes/%s/children?limit=%d&offset=%d&showHidden=true", url.PathEscape(parentID), limit, offset)
+		// skipPackageContents=true: a package is one item to this client, so
+		// listing one (or a folder inside one) comes back empty rather than
+		// with the assets its app keeps there.
+		path := fmt.Sprintf("/nodes/%s/children?limit=%d&offset=%d&showHidden=true&skipPackageContents=true", url.PathEscape(parentID), limit, offset)
 		if err := c.getJSON(ctx, path, &list); err != nil {
 			return nil, err
 		}
@@ -337,7 +362,7 @@ func (c *Client) CreateFolder(ctx context.Context, parentID, name string) (*Node
 			return nil, err
 		}
 		for _, ch := range children {
-			if ch.Name == name && ch.NodeType == "folder" && !ch.IsDeleted {
+			if ch.Name == name && ch.NodeType == "folder" && !ch.IsDeleted && !ch.IsPackage() {
 				n := ch
 				return &n, nil
 			}
@@ -355,7 +380,8 @@ func (c *Client) CreateFolder(ctx context.Context, parentID, name string) (*Node
 }
 
 // TopFolders returns the folders directly under rootID (for the sync-scope
-// step), skipping trashed ones.
+// step), skipping trashed ones and packages: a package is a document, never a
+// folder to pick.
 func (c *Client) TopFolders(ctx context.Context, rootID string) ([]Node, error) {
 	children, err := c.ListChildren(ctx, rootID)
 	if err != nil {
@@ -363,7 +389,7 @@ func (c *Client) TopFolders(ctx context.Context, rootID string) ([]Node, error) 
 	}
 	var folders []Node
 	for _, ch := range children {
-		if ch.NodeType == "folder" && !ch.IsDeleted {
+		if ch.NodeType == "folder" && !ch.IsDeleted && !ch.IsPackage() {
 			folders = append(folders, ch)
 		}
 	}

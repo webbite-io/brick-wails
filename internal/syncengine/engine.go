@@ -74,6 +74,10 @@ type Config struct {
 	StatePath    string
 	Sink         Sink
 	Options      Options
+	// Kinds is the account's package-kind registry (which extension a
+	// package's pointer file gets, and what one is called), shared with the
+	// agent. nil makes the engine keep its own, with no disk cache.
+	Kinds *storage.PackageKinds
 }
 
 // ErrPausedMidPass signals that a pass unwound early because the engine was
@@ -82,11 +86,16 @@ var ErrPausedMidPass = errors.New("sync paused mid-pass")
 
 // ActivityEvent is one recent-activity entry. Kinds: upload, update,
 // download, trash, trash-folder, remove, remove-folder, move, move-folder,
-// keep-both.
+// keep-both; and for packages (see packages.go): add-package, move-package,
+// copy-package, copy-package-failed, trash-package, remove-package,
+// reject-pointer.
 type ActivityEvent struct {
 	Kind    string    `json:"kind"`
 	RelPath string    `json:"relPath"`
 	At      time.Time `json:"at"`
+	// Noun is what the package an event is about is called ("document",
+	// "item"), from the package-kind registry; empty for a file or folder.
+	Noun string `json:"noun,omitempty"`
 }
 
 // InFlight is the single transfer in progress.
@@ -221,6 +230,19 @@ type Engine struct {
 	pendingLocal map[string]bool
 	pendingAll   bool
 
+	// kinds is the account's package-kind registry (see
+	// storage.PackageKinds): which extension a package's pointer file gets,
+	// and what one is called. Never nil once New has run.
+	kinds *storage.PackageKinds
+	// rejectedPointers maps the rel path of a local pointer file this client
+	// won't act on (another account's package, or one that is gone) to its
+	// node id, so the refusal is reported once rather than on every pass.
+	// Guarded by e.mu.
+	rejectedPointers map[string]string
+	// dryRunPointerLabels is set only by DryRun: what each new local pointer
+	// would do (see planDryRunPointers).
+	dryRunPointerLabels map[string]string
+
 	downloaded atomic.Int64
 	uploaded   atomic.Int64
 	deleted    atomic.Int64
@@ -275,6 +297,10 @@ func New(cfg Config) *Engine {
 		recentlyWritten:   map[string]time.Time{},
 		remoteTreeIDToRel: map[string]string{},
 		trigger:           make(chan struct{}, 1),
+		kinds:             cfg.Kinds,
+	}
+	if e.kinds == nil {
+		e.kinds = storage.NewPackageKinds(cfg.Storage, "")
 	}
 	e.ctrlState = "starting"
 	return e
@@ -394,7 +420,16 @@ func (e *Engine) clearInFlight() {
 }
 
 func (e *Engine) publishActivity(kind, relPath string) {
-	ev := ActivityEvent{Kind: kind, RelPath: relPath, At: time.Now()}
+	e.publishActivityEvent(ActivityEvent{Kind: kind, RelPath: relPath, At: time.Now()})
+}
+
+// publishPackageActivity is publishActivity for an event about a package of
+// kind, named with the kind's noun.
+func (e *Engine) publishPackageActivity(kind, relPath, packageKind string) {
+	e.publishActivityEvent(ActivityEvent{Kind: kind, RelPath: relPath, At: time.Now(), Noun: e.kinds.Noun(packageKind)})
+}
+
+func (e *Engine) publishActivityEvent(ev ActivityEvent) {
 	e.ctrlMu.Lock()
 	e.ctrlActivity = append(e.ctrlActivity, ev)
 	if len(e.ctrlActivity) > activityCap {

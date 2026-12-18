@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -432,5 +433,94 @@ func TestDryRunReportsWithoutTransferring(t *testing.T) {
 	after, err := os.ReadFile(statePath)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Error("dry run rewrote the sync-state file")
+	}
+}
+
+// 7. Packages (Write documents) end to end, with the real watcher: synced as
+// pointer files, never as folders; moving, renaming, copying and deleting a
+// pointer locally does the same to the package in Brick, with its node id
+// unchanged; and nothing is written back on a restart.
+func TestPackagesSyncAsPointers(t *testing.T) {
+	w := newWorld(t)
+	w.fs.SetPackageKinds(fakestorage.WriteDoc)
+	w.fs.Mkdir("Docs")
+	pkg := w.fs.PutPackage("Docs/Report", "writer.doc", map[string]string{"img.png": "image"})
+	folder := w.onboard()
+
+	ptr := filepath.Join(folder, "Docs", "Report.wdoc")
+	eventually(t, "pointer written", func() bool { p, ok := syncengine.ReadPointerFile(ptr); return ok && p.NodeID == pkg })
+	if _, err := os.Stat(filepath.Join(folder, "Docs", "Report")); !os.IsNotExist(err) {
+		t.Fatal("the package was synced as a folder")
+	}
+	if _, err := os.Stat(storage.PackageKindsCachePath(w.cfgDir, "acct-1")); err != nil {
+		t.Errorf("registry not cached on disk: %v", err)
+	}
+	// Past RecentWindow: until then the watcher drops every event on a path
+	// the engine just wrote, the old name's in a rename included (as
+	// brick-cli's does), and a rename would read as a copy.
+	time.Sleep(600 * time.Millisecond)
+
+	// Renamed locally: the package is renamed, never trashed and re-made.
+	if err := os.Rename(ptr, filepath.Join(folder, "Docs", "Final.wdoc")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "renamed in Brick", func() bool { n, _ := w.fs.Node(pkg); return n.Name == "Final" && !n.IsDeleted })
+
+	// Moved to another folder locally.
+	if err := os.MkdirAll(filepath.Join(folder, "Archive"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(folder, "Docs", "Final.wdoc"), filepath.Join(folder, "Archive", "Final.wdoc")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "moved in Brick", func() bool {
+		n, _ := w.fs.Node(pkg)
+		return !n.IsDeleted && n.ParentID != "" && n.ParentID == w.fs.ID("Archive")
+	})
+
+	// Renamed in Brick: mirrored locally.
+	w.fs.Rename("Archive/Final", "Renamed")
+	eventually(t, "remote rename mirrored", func() bool {
+		p, ok := syncengine.ReadPointerFile(filepath.Join(folder, "Archive", "Renamed.wdoc"))
+		return ok && p.NodeID == pkg
+	})
+
+	// Copied locally: a new package, and the copy's pointer names it.
+	data, _ := os.ReadFile(filepath.Join(folder, "Archive", "Renamed.wdoc"))
+	copyPtr := filepath.Join(folder, "Archive", "Second.wdoc")
+	if err := os.WriteFile(copyPtr, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "copied in Brick", func() bool {
+		p, ok := syncengine.ReadPointerFile(copyPtr)
+		return ok && p.NodeID != pkg && p.NodeID == w.fs.ID("Archive/Second")
+	})
+
+	// Deleted locally: trashed, restorably.
+	if err := os.Remove(filepath.Join(folder, "Archive", "Renamed.wdoc")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "trashed in Brick", func() bool { n, _ := w.fs.Node(pkg); return n.IsDeleted })
+
+	if n := w.fs.Requests("POST /files"); n != 0 {
+		t.Errorf("uploads = %d, want none", n)
+	}
+	if n := w.fs.Requests("GET /files/"); n != 0 {
+		t.Errorf("downloads = %d, want none", n)
+	}
+
+	// A restart writes nothing to Brick.
+	w.run.Stop()
+	w.reopen()
+	w.fs.TakeWrites()
+	if err := w.run.Start(runner.StartParams{}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "synced after restart", func() bool { return w.run.Status().State == "idle" })
+	time.Sleep(300 * time.Millisecond)
+	for _, wr := range w.fs.TakeWrites() {
+		if !strings.HasPrefix(wr, "DELETE /clients/") {
+			t.Errorf("restart wrote %s", wr)
+		}
 	}
 }

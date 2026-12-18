@@ -64,6 +64,7 @@ func runDryRun(env brickcfg.Env, store *brickcfg.Store) error {
 		RootID:      root.ID,
 		ExcludeDirs: ac.ExcludeDirs,
 		StatePath:   syncengine.StatePath(store.Dir(), cfg.ActiveAccountID),
+		Kinds:       storage.NewPackageKinds(sc, storage.PackageKindsCachePath(store.Dir(), cfg.ActiveAccountID)),
 	})
 
 	fmt.Printf("Comparing %s with Brick...\n\n", ac.StorageSyncFolder)

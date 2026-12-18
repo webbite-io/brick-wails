@@ -19,6 +19,10 @@ type SyncEntry struct {
 	LocalHash  string    `json:"localHash"`
 	LocalSize  int64     `json:"localSize"`
 	SyncedAt   time.Time `json:"syncedAt"`
+	// PackageKind is set when the file is a package's pointer (NodeID is the
+	// package's), so a vanished pointer can be matched to one that appeared
+	// elsewhere — a move — rather than read as a delete.
+	PackageKind string `json:"packageKind,omitempty"`
 }
 
 // SyncState is the persisted reconciliation index — the same

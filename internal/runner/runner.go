@@ -129,6 +129,7 @@ type agentRun struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	sc        *storage.Client
+	kinds     *storage.PackageKinds
 	eng       *syncengine.Engine
 	accountID string
 }
@@ -291,6 +292,9 @@ func (r *Runner) start(p StartParams) error {
 		return unreachable(fmt.Errorf("the Brick storage API at %s: %w", r.cfg.Env.StorageAPIURL, err))
 	}
 
+	// One package-kind registry for the session, cached next to the sync
+	// state (the same file brick-cli uses), shared by the engine and agent.
+	kinds := storage.NewPackageKinds(sc, storage.PackageKindsCachePath(r.cfg.Store.Dir(), cfg.ActiveAccountID))
 	eng := syncengine.New(syncengine.Config{
 		Storage:      sc,
 		Folder:       folder,
@@ -302,6 +306,7 @@ func (r *Runner) start(p StartParams) error {
 		StatePath:    syncengine.StatePath(r.cfg.Store.Dir(), cfg.ActiveAccountID),
 		Sink:         &sink{r: r},
 		Options:      r.cfg.EngineOptions,
+		Kinds:        kinds,
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -316,7 +321,7 @@ func (r *Runner) start(p StartParams) error {
 
 	if !r.cfg.DisableAgent {
 		r.agentMu.Lock()
-		r.agent = r.startAgent(ctx, sc, eng, cfg)
+		r.agent = r.startAgent(ctx, sc, kinds, eng, cfg)
 		r.agentMu.Unlock()
 	}
 
@@ -350,13 +355,13 @@ func (r *Runner) start(p StartParams) error {
 
 // startAgent starts the remote-file agent for the session ctx with cfg's
 // roots and remote control setting.
-func (r *Runner) startAgent(ctx context.Context, sc *storage.Client, eng *syncengine.Engine, cfg *brickcfg.Config) *agentRun {
+func (r *Runner) startAgent(ctx context.Context, sc *storage.Client, kinds *storage.PackageKinds, eng *syncengine.Engine, cfg *brickcfg.Config) *agentRun {
 	actx, cancel := context.WithCancel(ctx)
-	a := &agentRun{ctx: ctx, cancel: cancel, done: make(chan struct{}), sc: sc, eng: eng, accountID: cfg.ActiveAccountID}
+	a := &agentRun{ctx: ctx, cancel: cancel, done: make(chan struct{}), sc: sc, kinds: kinds, eng: eng, accountID: cfg.ActiveAccountID}
 	go func() {
 		defer close(a.done)
 		if err := agent.Run(actx, agent.Options{
-			Storage: sc, Tokens: r.cfg.Tokens, ClientID: cfg.ClientID,
+			Storage: sc, Kinds: kinds, Tokens: r.cfg.Tokens, ClientID: cfg.ClientID,
 			Roots: agent.ResolveRoots(cfg.AgentRoots), RemoteControl: cfg.RemoteControl,
 			HistoryLimit: cfg.TransferHistoryLimit,
 			Settings:     &excludeDirsSettings{store: r.cfg.Store, accountID: a.accountID, eng: eng, logf: r.logf},
@@ -393,7 +398,7 @@ func (r *Runner) ReloadAgent() error {
 	}
 	// The session's account, even if another one has been made active since.
 	cfg.ActiveAccountID = old.accountID
-	r.agent = r.startAgent(old.ctx, old.sc, old.eng, cfg)
+	r.agent = r.startAgent(old.ctx, old.sc, old.kinds, old.eng, cfg)
 	return nil
 }
 

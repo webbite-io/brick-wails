@@ -33,6 +33,10 @@ func (e *Engine) buildRemoteTree(ctx context.Context) (files, folders map[string
 	folderID = map[string]string{"": e.rootID}
 
 	type item struct{ id, rel string }
+	// Packages are named only once the walk is done (see namePackages): the
+	// registry may need fetching first for a kind it doesn't list yet, and a
+	// pointer's name must not take one a real file or folder has.
+	var packages []walkedPackage
 	queue := []item{{e.rootID, ""}}
 	for len(queue) > 0 {
 		if err := ctx.Err(); err != nil {
@@ -52,6 +56,11 @@ func (e *Engine) buildRemoteTree(ctx context.Context) (files, folders map[string
 			if cur.rel != "" {
 				rel = cur.rel + "/" + ch.Name
 			}
+			if ch.IsPackage() {
+				// One item, never walked into: its contents belong to its app.
+				packages = append(packages, walkedPackage{parentRel: cur.rel, node: ch})
+				continue
+			}
 			switch ch.NodeType {
 			case "folder":
 				folders[rel] = ch
@@ -62,6 +71,7 @@ func (e *Engine) buildRemoteTree(ctx context.Context) (files, folders map[string
 			}
 		}
 	}
+	e.namePackages(ctx, packages, files, folders)
 	return files, folders, folderID, nil
 }
 
@@ -152,7 +162,7 @@ func (e *Engine) applyRemoteDelta(nodes []storage.Node) (affectedFiles []string)
 				delete(e.remoteTreeFolders, rel)
 				delete(e.remoteTreeFolderID, rel)
 			}
-			if n.NodeType == "file" && removedRel != "" {
+			if (n.NodeType == "file" || n.IsPackage()) && removedRel != "" {
 				affectedFiles = append(affectedFiles, removedRel)
 			}
 			continue
@@ -161,6 +171,26 @@ func (e *Engine) applyRemoteDelta(nodes []storage.Node) (affectedFiles []string)
 		if rel == "" {
 			// A live node with no readable path shouldn't happen; skip it
 			// rather than mis-file the whole subtree at the root.
+			continue
+		}
+		if n.IsPackage() {
+			// A package is cached as its pointer file, a virtual file entry;
+			// a rename or move is then a file move, mirrored locally by
+			// applyRemoteFileMoves.
+			pkg, vrel := e.packageEntry(parentOf(rel), n, oldRel, func(vrel string) bool {
+				if f, ok := e.remoteTreeFiles[vrel]; ok && f.ID != n.ID {
+					return true
+				}
+				_, isFolder := e.remoteTreeFolders[vrel]
+				return isFolder
+			})
+			if hadOld && oldRel != vrel {
+				delete(e.remoteTreeFiles, oldRel)
+				affectedFiles = append(affectedFiles, oldRel)
+			}
+			e.remoteTreeFiles[vrel] = pkg
+			e.remoteTreeIDToRel[n.ID] = vrel
+			affectedFiles = append(affectedFiles, vrel)
 			continue
 		}
 		switch n.NodeType {
@@ -270,12 +300,28 @@ type remoteTree struct {
 func (e *Engine) fetchRemoteTree(ctx context.Context, forceFullRemoteWalk bool) (remoteTree, error) {
 	var walkSeed int64
 	haveSeed := false
-	if !forceFullRemoteWalk && e.remoteTreeAsOf > 0 {
+	// A changed package-kind registry can rename pointers (a kind's
+	// extension), so it takes a walk to name every package afresh;
+	// applyRemoteFileMoves then renames the pointers locally, and nothing is
+	// sent to Brick.
+	kindsChanged, kindsErr := e.kinds.RefreshIfStale(ctx)
+	if kindsErr != nil {
+		e.logf("%v", kindsErr)
+	}
+	if !forceFullRemoteWalk && !kindsChanged && e.remoteTreeAsOf > 0 {
 		deltaNodes, serverTime, tooMany, checkErr := e.sc.CheckUpdatesDelta(ctx, e.remoteTreeAsOf)
 		if checkErr == nil && !tooMany {
-			affected := e.applyRemoteDelta(deltaNodes)
-			e.remoteTreeAsOf = serverTime
-			return remoteTree{e.remoteTreeFiles, e.remoteTreeFolders, e.remoteTreeFolderID, true, affected}, nil
+			unknownKindsChanged, err := e.kinds.EnsureKnown(ctx, packageKindsIn(deltaNodes))
+			if err != nil {
+				e.logf("%v", err)
+			}
+			if !unknownKindsChanged {
+				affected := e.applyRemoteDelta(deltaNodes)
+				e.remoteTreeAsOf = serverTime
+				return remoteTree{e.remoteTreeFiles, e.remoteTreeFolders, e.remoteTreeFolderID, true, affected}, nil
+			}
+			// The delta met a kind the registry didn't list, and the
+			// registry changed: walk, as above.
 		}
 		if checkErr == nil {
 			// Too big a backlog to patch safely -> a real walk is needed
@@ -584,8 +630,13 @@ func (e *Engine) applyRemoteFileMoves(remoteFiles map[string]storage.Node, local
 		entry.RemoteEtag = node.Etag
 		e.state.Entries[newRel] = entry
 		e.moved.Add(1)
-		e.logf(syncLogPrefix+"Moved %s to %s", oldRel, newRel)
-		e.publishActivity("move", newRel)
+		if node.IsPackage() {
+			e.logf(syncLogPrefix+"Moved %s %s to %s", e.kinds.Noun(node.PackageKind), oldRel, newRel)
+			e.publishPackageActivity("move-package", newRel, node.PackageKind)
+		} else {
+			e.logf(syncLogPrefix+"Moved %s to %s", oldRel, newRel)
+			e.publishActivity("move", newRel)
+		}
 	}
 }
 
@@ -746,6 +797,14 @@ func (e *Engine) reconcileAll(ctx context.Context, forceFullWalk bool, scope loc
 		return err
 	}
 	remoteFiles, remoteFolders, folderID := rt.files, rt.folders, rt.folderID
+
+	// A client from before packages synced each package's assets as a local
+	// folder; clean that up before the local tree is read, so no pass mistakes
+	// the assets for files deleted on either side (see migratePackageFolders).
+	if _, changedDisk := e.migratePackageFolders(remoteFiles, e.localTreeFiles, false); changedDisk {
+		e.localTreeValid = false
+	}
+
 	lt, err := e.fetchLocalTree(scope, forceFullWalk)
 	if err != nil {
 		return err
@@ -755,6 +814,22 @@ func (e *Engine) reconcileAll(ctx context.Context, forceFullWalk bool, scope loc
 	// 0. Mirror server-side moves/renames with local renames.
 	e.applyRemoteFolderMoves(remoteFolders, localDirs, localFiles)
 	e.applyRemoteFileMoves(remoteFiles, localFiles)
+
+	// 0b. Act on pointer files that are new locally: a pointer moved, renamed
+	//     or copied moves, renames or copies its package in Brick (see
+	//     reconcileLocalPointers). Before pass 1, so a pointer carried along
+	//     with a folder moved locally moves its package out of the old folder
+	//     before that folder is trashed; and before pass 3, so a pointer that
+	//     moved is never read as one deleted. Scoped like pass 3 below.
+	scoped := rt.incremental && lt.incremental && wasConverged
+	var pointerCandidates []string
+	if scoped {
+		pointerCandidates = append([]string{}, lt.affected...)
+	}
+	pointersFailed, err := e.reconcileLocalPointers(ctx, pointerCandidates, remoteFiles, localFiles, localDirs, remoteFolders, folderID)
+	if err != nil {
+		return err
+	}
 
 	// 1. Previously-synced folders now missing locally -> trash remotely
 	//    (shallowest first; the server cascades, so prune the subtree).
@@ -833,7 +908,7 @@ func (e *Engine) reconcileAll(ctx context.Context, forceFullWalk bool, scope loc
 	//    scan is guaranteed to come back to them — which is exactly what used to
 	//    retry a failed transfer on the next pass.
 	keys := map[string]struct{}{}
-	if rt.incremental && lt.incremental && wasConverged {
+	if scoped {
 		for _, rel := range rt.affected {
 			keys[rel] = struct{}{}
 		}
@@ -861,7 +936,7 @@ func (e *Engine) reconcileAll(ctx context.Context, forceFullWalk bool, scope loc
 	// counterpart (by comparing the content-MD5 the remote tree walk above
 	// already returned — no extra request) so the transfer can be skipped.
 	verifiedIdentical := e.verifyUnsyncedFileMatches(remoteFiles, localFiles)
-	filesFailed := false
+	filesFailed := pointersFailed
 	for rel := range keys {
 		if err := e.checkInterrupted(ctx); err != nil {
 			return err
@@ -1195,6 +1270,9 @@ func (e *Engine) reconcileFile(ctx context.Context, rel string, remoteFiles map[
 	if isExcludedPath(rel, e.excludeDirs) {
 		return e.reconcileExcludedFile(rel, remoteFiles, localFiles)
 	}
+	if handled, err := e.reconcilePackageFile(ctx, rel, remoteFiles, localFiles, localDirs); handled {
+		return err
+	}
 
 	abs := filepath.Join(e.folder, filepath.FromSlash(rel))
 	remoteNode, hasRemote := remoteFiles[rel]
@@ -1224,6 +1302,13 @@ func (e *Engine) reconcileFile(ctx context.Context, rel string, remoteFiles map[
 			e.deleted.Add(1)
 			e.logf(syncLogPrefix+"Removed %s (deleted on server)", rel)
 			e.publishActivity("remove", rel)
+			return nil
+		}
+		// Local-only new file (or locally changed after a server delete) -> upload.
+		if e.isUnsyncablePointer(rel, localFiles) {
+			if hasEntry {
+				delete(e.state.Entries, rel)
+			}
 			return nil
 		}
 		return e.uploadNewFile(ctx, rel, remoteFolders, folderID)
@@ -1260,8 +1345,14 @@ func (e *Engine) reconcileFile(ctx context.Context, rel string, remoteFiles map[
 			// Present on both sides with no prior sync history and not
 			// verified identical above: this is the pre-existing-folder
 			// conflict the onboarding wizard asked about.
+			if e.conflictMode != "device" && e.isUnsyncablePointer(rel, localFiles) {
+				return e.downloadFile(ctx, rel, remoteNode, localFiles, localDirs)
+			}
 			return e.applyFirstSyncConflict(ctx, rel, remoteNode, localFiles, localDirs, remoteFolders, folderID)
 		case localChanged && !remoteChanged:
+			if e.isUnsyncablePointer(rel, localFiles) {
+				return nil // Brick's copy stays; the pointer is reported and left alone
+			}
 			return e.replaceFile(ctx, rel, remoteNode.ID)
 		default:
 			return e.downloadFile(ctx, rel, remoteNode, localFiles, localDirs)
