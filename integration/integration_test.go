@@ -455,12 +455,9 @@ func TestPackagesSyncAsPointers(t *testing.T) {
 	if _, err := os.Stat(storage.PackageKindsCachePath(w.cfgDir, "acct-1")); err != nil {
 		t.Errorf("registry not cached on disk: %v", err)
 	}
-	// Past RecentWindow: until then the watcher drops every event on a path
-	// the engine just wrote, the old name's in a rename included (as
-	// brick-cli's does), and a rename would read as a copy.
-	time.Sleep(600 * time.Millisecond)
-
-	// Renamed locally: the package is renamed, never trashed and re-made.
+	// Renamed locally while the pointer is still inside RecentWindow, so the
+	// watcher must pass on the old name's event though the engine just wrote
+	// it: the package is renamed, never copied and trashed.
 	if err := os.Rename(ptr, filepath.Join(folder, "Docs", "Final.wdoc")); err != nil {
 		t.Fatal(err)
 	}

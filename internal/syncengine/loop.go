@@ -216,7 +216,7 @@ func (e *Engine) Run(parent context.Context) error {
 						return
 					}
 					rel := filepath.ToSlash(mustRel(e.folder, ev.Name))
-					if isIgnoredPath(rel) || e.isRecentlyWritten(ev.Name) {
+					if isIgnoredPath(rel) || e.isOwnEcho(ev) {
 						continue
 					}
 					e.notifyPath(rel)

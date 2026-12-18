@@ -14,10 +14,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/webbite-io/brick-wails/internal/storage"
 )
 
@@ -563,6 +566,28 @@ func (e *Engine) isRecentlyWritten(abs string) bool {
 	if time.Since(t) > e.opts.RecentWindow {
 		delete(e.recentlyWritten, abs)
 		return false
+	}
+	return true
+}
+
+// isOwnEcho reports whether a watcher event is most likely the echo of a
+// file the engine itself just wrote (downloadFile, writePointer), which must
+// not be read back as a local edit. The engine's writes only ever create or
+// replace a file, so a remove or rename of a path that is now gone is the
+// user's, even within RecentWindow: dropping it would hide the old name in a
+// rename, and the new name alone would read as a copy (for a package
+// pointer, a second package, with the original trashed by the next full
+// pass). Costs one Lstat, and only for such events on a recently written
+// path; a replace-in-place echo (kqueue and Windows report the replaced
+// target as removed) still finds the file and stays suppressed.
+func (e *Engine) isOwnEcho(ev fsnotify.Event) bool {
+	if !e.isRecentlyWritten(ev.Name) {
+		return false
+	}
+	if ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {
+		if _, err := os.Lstat(ev.Name); errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
 	}
 	return true
 }

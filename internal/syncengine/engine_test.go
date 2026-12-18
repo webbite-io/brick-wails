@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/webbite-io/brick-wails/internal/testutil"
 	"github.com/webbite-io/brick-wails/internal/testutil/fakestorage"
 )
@@ -908,5 +909,32 @@ func TestExcludeAndRemove(t *testing.T) {
 	}
 	if f.localExists("Music") {
 		t.Error("excluded folder downloaded again")
+	}
+}
+
+// The watcher drops the echo of a file the engine just wrote, but never a
+// remove or rename of one the user has since moved away or deleted: the old
+// name of a rename must reach the pass, or the new name reads as a copy.
+func TestOwnEchoKeepsRemovesOfGoneFiles(t *testing.T) {
+	f := newFixture(t, nil)
+	f.writeLocal("a.txt", "hi")
+	abs := filepath.Join(f.folder, "a.txt")
+	f.eng.markRecentlyWritten(abs)
+
+	for _, op := range []fsnotify.Op{fsnotify.Create, fsnotify.Write, fsnotify.Chmod, fsnotify.Remove, fsnotify.Rename} {
+		if !f.eng.isOwnEcho(fsnotify.Event{Name: abs, Op: op}) {
+			t.Errorf("%v of a just-written file that still exists: not treated as our echo", op)
+		}
+	}
+	if err := os.Rename(abs, filepath.Join(f.folder, "b.txt")); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []fsnotify.Op{fsnotify.Remove, fsnotify.Rename} {
+		if f.eng.isOwnEcho(fsnotify.Event{Name: abs, Op: op}) {
+			t.Errorf("%v of a just-written file the user moved away: dropped as our echo", op)
+		}
+	}
+	if f.eng.isOwnEcho(fsnotify.Event{Name: filepath.Join(f.folder, "b.txt"), Op: fsnotify.Create}) {
+		t.Error("a path the engine never wrote: treated as our echo")
 	}
 }
