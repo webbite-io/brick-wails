@@ -53,6 +53,27 @@
         <desktop:Extension Category="windows.startupTask" Executable="brick-ui.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="BrickStartup" Enabled="false" DisplayName="Brick Sync" />
         </desktop:Extension>
+        <!-- Brick documents, which the app opens in the browser (openfile.go):
+             Windows starts brick-ui.exe with the file as its argument. Keep in
+             step with build/windows/nsis/project.nsi. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="webbite-write-doc">
+            <uap:DisplayName>Webbite Write Document</uap:DisplayName>
+            <uap:Logo>Assets\FileTypeWdoc.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType ContentType="application/x-webbite-write-doc">.wdoc</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="webbite-package">
+            <uap:DisplayName>Webbite Document</uap:DisplayName>
+            <uap:Logo>Assets\FileTypeWebbite.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType ContentType="application/x-webbite-package">.webbite</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
         
         
       </Extensions>

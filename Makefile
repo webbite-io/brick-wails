@@ -450,9 +450,10 @@ release: build-prod
 else
 # Build the Linux release artifact: the AppImage and its icon, wrapped in a
 # tarball named like brick-cli's (brick-ui-<version>-linux-<arch>.tar.gz).
-# The tarball carries the app and nothing else — build/linux/appimage/install.sh
-# is served from the web, downloads this tarball and installs what's inside, so
-# there is nothing to ship alongside it.
+# The tarball carries the app, its icon, and the Brick document types' MIME
+# package and icons (filetypes/) — build/linux/appimage/install.sh is served
+# from the web, downloads this tarball and installs what's inside, so there is
+# nothing to ship alongside it.
 #
 # This deliberately packages bin/$(APP_NAME) itself rather than going through
 # `wails3 task linux:create:appimage`: that task declares a `build` dependency
@@ -491,6 +492,9 @@ release: build-prod
 	@echo ""
 	@echo "$(COLOR_BOLD)$(COLOR_BLUE)Assembling $(APP_NAME)-$(VERSION)-linux-$(GOARCH).tar.gz...$(COLOR_RESET)"
 	@cp build/appicon.png $(DIST_DIR)/stage/$(APP_NAME)/$(APP_NAME).png
+	@mkdir -p $(DIST_DIR)/stage/$(APP_NAME)/filetypes
+	@cp build/filetypes/webbite-brick.xml build/filetypes/*.svg build/filetypes/*.png \
+		$(DIST_DIR)/stage/$(APP_NAME)/filetypes/
 	@tar -czf $(DIST_DIR)/$(APP_NAME)-$(VERSION)-linux-$(GOARCH).tar.gz \
 		-C $(DIST_DIR)/stage $(APP_NAME)
 	@rm -rf $(DIST_DIR)/stage

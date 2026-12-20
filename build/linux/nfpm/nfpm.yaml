@@ -23,6 +23,13 @@ contents:
     dst: "/usr/share/icons/hicolor/128x128/apps/brick-ui.png"
   - src: "./build/linux/brick-ui.desktop"
     dst: "/usr/share/applications/brick-ui.desktop"
+  # Brick documents (.wdoc, .webbite), which the app opens in the browser.
+  - src: "./build/filetypes/webbite-brick.xml"
+    dst: "/usr/share/mime/packages/webbite-brick.xml"
+  - src: "./build/filetypes/wdoc.svg"
+    dst: "/usr/share/icons/hicolor/scalable/mimetypes/application-x-webbite-write-doc.svg"
+  - src: "./build/filetypes/webbite.svg"
+    dst: "/usr/share/icons/hicolor/scalable/mimetypes/application-x-webbite-package.svg"
 
 # Default dependencies for the GTK4 + WebKitGTK 6.0 stack (Ubuntu 24.04+ / Debian 13+)
 depends:

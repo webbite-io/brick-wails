@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Brick Sync
-Exec=brick-ui
+Exec=brick-ui %f
 Icon=brick-ui
 Categories=Development;
 Terminal=false
@@ -9,3 +9,4 @@ Keywords=wails
 Version=1.0
 StartupNotify=false
 StartupWMClass=org.wails.brick_sync
+MimeType=application/x-webbite-write-doc;application/x-webbite-package;

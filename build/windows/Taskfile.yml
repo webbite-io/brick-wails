@@ -232,6 +232,10 @@ tasks:
         "$IM" "$SRC" -resize x150 -background none -gravity center -extent 310x150 "$STAGE/Assets/Wide310x150Logo.png"
         "$IM" "$SRC" -resize x300 -background none -gravity center -extent 620x300 "$STAGE/Assets/SplashScreen.png"
 
+        # The Brick document icons (app_manifest.xml's fileTypeAssociation).
+        "$IM" '{{.ROOT_DIR}}/build/filetypes/wdoc.png'    -resize 44x44 "$STAGE/Assets/FileTypeWdoc.png"
+        "$IM" '{{.ROOT_DIR}}/build/filetypes/webbite.png' -resize 44x44 "$STAGE/Assets/FileTypeWebbite.png"
+
   # Signing an MSIX is only needed to install it outside the Store (local
   # testing, or sideloading). A Store submission is re-signed by Microsoft.
   sign:msix:

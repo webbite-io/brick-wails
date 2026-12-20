@@ -47,6 +47,16 @@ AUTOSTART_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/${APP_NAME}.desktop"
 ICON_SIZES=(32 48 64 128 256 512)
 FALLBACK_SIZE=256
 
+# Brick documents — the pointer files a Brick package syncs as, such as a
+# Webbite Write .wdoc — open in the browser through the app (openfile.go).
+# Their MIME types and icons come in the tarball's filetypes/ (from
+# build/filetypes); a release from before they did leaves this step out.
+MIME_PACKAGE="$DATA_HOME/mime/packages/webbite-brick.xml"
+MIME_TYPES=(application/x-webbite-write-doc application/x-webbite-package)
+# Each type's icon, by the name the MIME package gives it, from the file in
+# filetypes/ of the same basename.
+MIME_ICONS=(wdoc:application-x-webbite-write-doc webbite:application-x-webbite-package)
+
 # Parse command line arguments
 VERSION=""
 PREFIX=""
@@ -325,6 +335,68 @@ install_icons() {
   fi
 }
 
+# Registers the Brick document types: their MIME types, their icons, and
+# Brick as what opens them. The desktop entry lists them in MimeType=.
+install_file_types() {
+  local src="$APP_NAME/filetypes"
+  [ -f "$src/webbite-brick.xml" ] || return 0
+
+  mkdir -p "$(dirname "$MIME_PACKAGE")"
+  cp "$src/webbite-brick.xml" "$MIME_PACKAGE"
+
+  local pair file name
+  for pair in "${MIME_ICONS[@]}"; do
+    file="${pair%%:*}"
+    name="${pair#*:}"
+    if [ -f "$src/$file.svg" ]; then
+      mkdir -p "$ICON_ROOT/scalable/mimetypes"
+      cp "$src/$file.svg" "$ICON_ROOT/scalable/mimetypes/$name.svg"
+    fi
+    if [ -f "$src/$file.png" ]; then
+      mkdir -p "$ICON_ROOT/256x256/mimetypes"
+      cp "$src/$file.png" "$ICON_ROOT/256x256/mimetypes/$name.png"
+    fi
+  done
+
+  if command_exists update-mime-database; then
+    update-mime-database "$DATA_HOME/mime" >/dev/null 2>&1 || true
+  fi
+  success "Registered Brick documents (.wdoc, .webbite)"
+}
+
+# Makes Brick what opens Brick documents, once its desktop entry is in place.
+set_default_file_handler() {
+  [ -f "$MIME_PACKAGE" ] || return 0
+  command_exists xdg-mime || return 0
+  local type
+  for type in "${MIME_TYPES[@]}"; do
+    xdg-mime default "${APP_NAME}.desktop" "$type" >/dev/null 2>&1 || true
+  done
+}
+
+remove_file_types() {
+  local removed=0 pair name f
+  if [ -e "$MIME_PACKAGE" ]; then
+    rm -f "$MIME_PACKAGE"
+    removed=1
+    if command_exists update-mime-database; then
+      update-mime-database "$DATA_HOME/mime" >/dev/null 2>&1 || true
+    fi
+  fi
+  for pair in "${MIME_ICONS[@]}"; do
+    name="${pair#*:}"
+    for f in "$ICON_ROOT/scalable/mimetypes/$name.svg" "$ICON_ROOT/256x256/mimetypes/$name.png"; do
+      if [ -e "$f" ]; then
+        rm -f "$f"
+        removed=1
+      fi
+    done
+  done
+  if [ "$removed" -eq 1 ]; then
+    success "Unregistered Brick documents"
+  fi
+}
+
 write_desktop_entry() {
   local binary_path="$1"
   local version="$2"
@@ -338,13 +410,19 @@ write_desktop_entry() {
   # lowercased, underscored app Name from main.go ("Brick Sync") — so the
   # running window groups under this entry, with its name and icon, instead of
   # showing up in the switcher as a bare "org.wails.brick_sync".
+  # %f hands a Brick document opened from the file manager to the app, and
+  # MimeType says which ones it opens (see install_file_types).
+  local mime_line=""
+  if [ -f "$MIME_PACKAGE" ]; then
+    mime_line="MimeType=$(printf '%s;' "${MIME_TYPES[@]}")"
+  fi
   cat >"$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Version=1.0
 Name=$DISPLAY_NAME
 Comment=$COMMENT
-Exec=$binary_path
+Exec=$binary_path %f
 Icon=$APP_NAME
 Categories=Network;FileTransfer;
 Keywords=brick;sync;backup;webbite;
@@ -352,6 +430,7 @@ Terminal=false
 StartupNotify=true
 StartupWMClass=$WM_CLASS
 X-AppImage-Version=$version
+${mime_line}
 EOF
   chmod 644 "$DESKTOP_FILE"
   success "Registered desktop entry at $DESKTOP_FILE"
@@ -506,6 +585,8 @@ uninstall() {
   if [ "$removed" -eq 1 ]; then
     success "Removed icons from $ICON_ROOT"
   fi
+
+  remove_file_types
 
   rm -rf "$STATE_DIR"
   refresh_desktop_caches
@@ -711,12 +792,14 @@ main() {
   info "Installing $DISPLAY_NAME $VERSION:"
   install_appimage "$install_dir"
   install_icons "$APP_NAME/${APP_NAME}.png"
+  install_file_types
   # Prune before writing ours, so a stale entry sharing our filename can't be
   # deleted after we've just written it.
   prune_duplicate_desktop_entries "$DESKTOP_FILE" "$install_dir/$APP_NAME"
   write_desktop_entry "$install_dir/$APP_NAME" "$VERSION"
   record_version "$VERSION"
   refresh_desktop_caches
+  set_default_file_handler
 
   echo ""
   success "Installation complete!"

@@ -113,6 +113,10 @@ func (e *appEvents) Activity(ev syncengine.ActivityEvent) { e.app.Event.Emit("br
 func (e *appEvents) Logf(format string, args ...any)      { e.logger.Printf(format, args...) }
 
 func main() {
+	// A double-clicked Brick document on Windows and Linux: open it in the
+	// browser and exit, before anything else starts (see openfile.go).
+	maybeOpenFileArg()
+
 	if brickcfg.ShouldLoadDevEnv(defaults()) {
 		// Dev checkouts only (gitignored, absent from installs). Loaded in
 		// order; a value from an earlier file wins.
@@ -316,6 +320,12 @@ func main() {
 		app.Event.Emit("setup:open")
 	}
 	syncSvc.openSetup = openSetup
+
+	// A Brick document opened from Finder (see openfile.go). Registered
+	// before Run, so the file that launched the app isn't missed.
+	app.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(e *application.ApplicationEvent) {
+		handleOpenedFile(app, logger, e.Context().Filename())
+	})
 
 	tray := app.SystemTray.New()
 	tray.SetTooltip("Brick Sync")

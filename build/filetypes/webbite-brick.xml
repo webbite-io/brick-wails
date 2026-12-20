@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Brick documents' MIME types, for shared-mime-info: the pointer files
+     a Brick package syncs as, which Brick opens in the browser (see
+     openfile.go). install.sh and the Linux packages install this as
+     mime/packages/webbite-brick.xml, and the icons (generate.py) under the
+     names below. Keep in step with build/darwin/Info.plist and the Windows
+     installer. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-webbite-write-doc">
+    <comment>Webbite Write document</comment>
+    <sub-class-of type="application/json"/>
+    <icon name="application-x-webbite-write-doc"/>
+    <glob pattern="*.wdoc" weight="60"/>
+  </mime-type>
+  <mime-type type="application/x-webbite-package">
+    <comment>Webbite document</comment>
+    <sub-class-of type="application/json"/>
+    <icon name="application-x-webbite-package"/>
+    <glob pattern="*.webbite" weight="60"/>
+  </mime-type>
+</mime-info>

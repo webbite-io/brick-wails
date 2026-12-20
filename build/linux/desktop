@@ -2,12 +2,14 @@
 Version=1.0
 Name=Brick Sync
 Comment=Tray companion for the Brick CLI
-# The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/brick-ui %u
+# The Exec line includes %f to pass a Brick document opened from the file
+# manager to the application
+Exec=/usr/local/bin/brick-ui %f
 Terminal=false
 Type=Application
 Icon=brick-ui
 Categories=Utility;
 StartupWMClass=brick-ui
+MimeType=application/x-webbite-write-doc;application/x-webbite-package;
 
  

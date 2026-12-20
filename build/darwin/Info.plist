@@ -25,6 +25,76 @@
             <string>true</string>
         <key>NSHumanReadableCopyright</key>
             <string>© 2026, Webbite</string>
+        <!-- Brick documents: the pointer files a Brick package syncs as (see
+             openfile.go), which Brick opens in the browser. Declared here
+             rather than in build/config.yml, which doesn't generate this
+             file. Keep in step with build/filetypes, the Windows installer
+             (build/windows/nsis/project.nsi, msix/app_manifest.xml) and the
+             Linux MIME types (build/filetypes/webbite-brick.xml). -->
+        <key>UTExportedTypeDeclarations</key>
+            <array>
+                <dict>
+                    <key>UTTypeIdentifier</key>
+                        <string>io.webbite.write.doc</string>
+                    <key>UTTypeDescription</key>
+                        <string>Webbite Write Document</string>
+                    <key>UTTypeConformsTo</key>
+                        <array><string>public.json</string></array>
+                    <key>UTTypeIconFile</key>
+                        <string>wdoc</string>
+                    <key>UTTypeTagSpecification</key>
+                        <dict>
+                            <key>public.filename-extension</key>
+                                <array><string>wdoc</string></array>
+                            <key>public.mime-type</key>
+                                <array><string>application/x-webbite-write-doc</string></array>
+                        </dict>
+                </dict>
+                <dict>
+                    <key>UTTypeIdentifier</key>
+                        <string>io.webbite.package</string>
+                    <key>UTTypeDescription</key>
+                        <string>Webbite Document</string>
+                    <key>UTTypeConformsTo</key>
+                        <array><string>public.json</string></array>
+                    <key>UTTypeIconFile</key>
+                        <string>webbite</string>
+                    <key>UTTypeTagSpecification</key>
+                        <dict>
+                            <key>public.filename-extension</key>
+                                <array><string>webbite</string></array>
+                            <key>public.mime-type</key>
+                                <array><string>application/x-webbite-package</string></array>
+                        </dict>
+                </dict>
+            </array>
+        <key>CFBundleDocumentTypes</key>
+            <array>
+                <dict>
+                    <key>CFBundleTypeName</key>
+                        <string>Webbite Write Document</string>
+                    <key>CFBundleTypeRole</key>
+                        <string>Viewer</string>
+                    <key>LSHandlerRank</key>
+                        <string>Owner</string>
+                    <key>CFBundleTypeIconFile</key>
+                        <string>wdoc</string>
+                    <key>LSItemContentTypes</key>
+                        <array><string>io.webbite.write.doc</string></array>
+                </dict>
+                <dict>
+                    <key>CFBundleTypeName</key>
+                        <string>Webbite Document</string>
+                    <key>CFBundleTypeRole</key>
+                        <string>Viewer</string>
+                    <key>LSHandlerRank</key>
+                        <string>Owner</string>
+                    <key>CFBundleTypeIconFile</key>
+                        <string>webbite</string>
+                    <key>LSItemContentTypes</key>
+                        <array><string>io.webbite.package</string></array>
+                </dict>
+            </array>
         <!-- Sparkle (see updates_darwin.go). CFBundleVersion and
              CFBundleShortVersionString above are placeholders: the bundle
              task stamps the release version into both, and Sparkle compares

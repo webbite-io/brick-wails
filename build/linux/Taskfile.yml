@@ -186,10 +186,12 @@ tasks:
       # entry, so the switcher shows its name and icon rather than the bare
       # app id.
       - echo "StartupWMClass={{.WM_CLASS}}" >> "{{.ROOT_DIR}}/build/linux/{{.APP_NAME}}.desktop"
+      # The Brick documents it opens (build/filetypes/webbite-brick.xml).
+      - echo "MimeType=application/x-webbite-write-doc;application/x-webbite-package;" >> "{{.ROOT_DIR}}/build/linux/{{.APP_NAME}}.desktop"
     vars:
       APP_NAME: '{{.APP_NAME}}'
       DISPLAY_NAME: 'Brick Sync'
-      EXEC: '{{.APP_NAME}}'
+      EXEC: '{{.APP_NAME}} %f'
       ICON: '{{.APP_NAME}}'
       CATEGORIES: 'Development;'
       # The app id Wails derives from the app Name in main.go ("Brick Sync").

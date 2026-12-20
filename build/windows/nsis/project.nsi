@@ -85,6 +85,48 @@ Unicode true
     Sleep 500
 !macroend
 
+# Brick documents: the pointer files a Brick package syncs as, such as a
+# Webbite Write .wdoc, which the app opens in the browser (openfile.go). Each
+# gets a ProgID with its icon (build/filetypes) and an open command that hands
+# the file to brick-ui.exe. Under SHCTX, which wails.setShellContext points at
+# the installing user for a per-user install. Keep in step with
+# build/darwin/Info.plist and build/filetypes/webbite-brick.xml.
+!macro brick.associateFileType EXT PROGID DESCRIPTION ICON
+    File "/oname=${ICON}" "..\..\filetypes\${ICON}"
+    WriteRegStr SHCTX "Software\Classes\.${EXT}" "" "${PROGID}"
+    WriteRegStr SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${PROGID}" ""
+    WriteRegStr SHCTX "Software\Classes\${PROGID}" "" "${DESCRIPTION}"
+    WriteRegStr SHCTX "Software\Classes\${PROGID}\DefaultIcon" "" "$INSTDIR\${ICON}"
+    WriteRegStr SHCTX "Software\Classes\${PROGID}\shell\open\command" "" '"$INSTDIR\${PRODUCT_EXECUTABLE}" "%1"'
+!macroend
+
+# Takes the extension back only while it still points at Brick's ProgID, so
+# whatever else the user has since set it to stays.
+!macro brick.unassociateFileType EXT PROGID ICON
+    ReadRegStr $0 SHCTX "Software\Classes\.${EXT}" ""
+    ${If} $0 == "${PROGID}"
+        DeleteRegValue SHCTX "Software\Classes\.${EXT}" ""
+    ${EndIf}
+    DeleteRegValue SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${PROGID}"
+    DeleteRegKey /ifempty SHCTX "Software\Classes\.${EXT}\OpenWithProgids"
+    DeleteRegKey /ifempty SHCTX "Software\Classes\.${EXT}"
+    DeleteRegKey SHCTX "Software\Classes\${PROGID}"
+    Delete "$INSTDIR\${ICON}"
+!macroend
+
+!macro brick.associateFiles
+    !insertmacro brick.associateFileType "wdoc" "Webbite.WriteDoc" "Webbite Write Document" "wdoc.ico"
+    !insertmacro brick.associateFileType "webbite" "Webbite.Package" "Webbite Document" "webbite.ico"
+    # Tells Explorer, so the new icons and open command take effect now.
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+
+!macro brick.unassociateFiles
+    !insertmacro brick.unassociateFileType "wdoc" "Webbite.WriteDoc" "wdoc.ico"
+    !insertmacro brick.unassociateFileType "webbite" "Webbite.Package" "webbite.ico"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+
 # The version information for this two must consist of 4 parts
 VIProductVersion "${INFO_PRODUCTVERSION}.0"
 VIFileVersion    "${INFO_PRODUCTVERSION}.0"
@@ -156,6 +198,7 @@ Section
     Delete "$SMPROGRAMS\${BRICK_OLD_PRODUCTNAME}.lnk"
 
     !insertmacro wails.associateFiles
+    !insertmacro brick.associateFiles
     !insertmacro wails.associateCustomProtocols
     
     !insertmacro wails.writeUninstaller
@@ -183,6 +226,7 @@ Section "uninstall"
     DeleteRegKey HKCU "${BRICK_SETTINGS_KEY}"
 
     !insertmacro wails.unassociateFiles
+    !insertmacro brick.unassociateFiles
     !insertmacro wails.unassociateCustomProtocols
 
     !insertmacro wails.deleteUninstaller
