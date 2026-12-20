@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# sign.sh - Code-sign the Webbite Brick .app bundle, inside out
+# sign.sh - Code-sign the Brick Sync .app bundle, inside out
 #
 # Usage:
-#   build/darwin/sign.sh "bin/Webbite Brick.app"              # ad-hoc (local builds)
-#   build/darwin/sign.sh "bin/Webbite Brick.app" "Developer ID Application: …"
+#   build/darwin/sign.sh "bin/Brick Sync.app"              # ad-hoc (local builds)
+#   build/darwin/sign.sh "bin/Brick Sync.app" "Developer ID Application: …"
 #
 # Signs the embedded Sparkle.framework's helpers first, then the framework,
 # then the app, each with the hardened runtime — the order Sparkle documents

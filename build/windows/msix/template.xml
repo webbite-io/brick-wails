@@ -10,15 +10,15 @@
     <Installer
         Path="brick-ui"
         Arguments=""
-        InstallLocation="C:\Program Files\Webbite\Webbite Brick">
+        InstallLocation="C:\Program Files\Webbite\Brick Sync">
     </Installer>
     <PackageInformation
         PackageName="Webbite Brick"
-        PackageDisplayName="Webbite Brick"
+        PackageDisplayName="Brick Sync"
         PublisherName="__MSIX_PUBLISHER__"
         PublisherDisplayName="Webbite"
         Version="__MSIX_VERSION__"
-        PackageDescription="Tray companion for the Webbite Brick CLI">
+        PackageDescription="Tray companion for the Brick CLI">
         <Capabilities>
             <Capability Name="runFullTrust" />
 
@@ -26,8 +26,8 @@
         <Applications>
             <Application
                 Id="io.webbite.brick"
-                Description="Tray companion for the Webbite Brick CLI"
-                DisplayName="Webbite Brick"
+                Description="Tray companion for the Brick CLI"
+                DisplayName="Brick Sync"
                 ExecutableName="brick-ui"
                 EntryPoint="Windows.FullTrustApplication">
                 
@@ -41,9 +41,9 @@
         </Dependencies>
         <Properties>
             <Framework>false</Framework>
-            <DisplayName>Webbite Brick</DisplayName>
+            <DisplayName>Brick Sync</DisplayName>
             <PublisherDisplayName>Webbite</PublisherDisplayName>
-            <Description>Tray companion for the Webbite Brick CLI</Description>
+            <Description>Tray companion for the Brick CLI</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>

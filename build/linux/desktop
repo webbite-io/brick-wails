@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
-Name=Webbite Brick
-Comment=Tray companion for the Webbite Brick CLI
+Name=Brick Sync
+Comment=Tray companion for the Brick CLI
 # The Exec line includes %u to pass the URL to the application
 Exec=/usr/local/bin/brick-ui %u
 Terminal=false

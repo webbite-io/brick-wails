@@ -11,7 +11,7 @@
     !define INFO_COMPANYNAME "Webbite"
 !endif
 !ifndef INFO_PRODUCTNAME
-    !define INFO_PRODUCTNAME "Webbite Brick"
+    !define INFO_PRODUCTNAME "Brick Sync"
 !endif
 !ifndef INFO_PRODUCTVERSION
     !define INFO_PRODUCTVERSION "0.1.0"

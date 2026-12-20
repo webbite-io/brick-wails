@@ -11,7 +11,7 @@ import (
 func TestEnableAutostartCopiesEntry(t *testing.T) {
 	root := t.TempDir()
 	entry := filepath.Join(root, "applications", "brick-ui.desktop")
-	write(t, entry, "[Desktop Entry]\nName=Webbite Brick\nExec=/home/u/.local/bin/brick-ui\nNoDisplay=true\n"+
+	write(t, entry, "[Desktop Entry]\nName=Brick Sync\nExec=/home/u/.local/bin/brick-ui\nNoDisplay=true\n"+
 		generatedKey+"=true\nStartupWMClass="+wmClass+"\n\n[Desktop Action x]\nNoDisplay=true\n")
 	path := AutostartPath(filepath.Join(root, "config"), "brick-ui")
 
@@ -29,7 +29,7 @@ func TestEnableAutostartCopiesEntry(t *testing.T) {
 	}
 
 	got := read(t, path)
-	want := "[Desktop Entry]\nName=Webbite Brick\nExec=/home/u/.local/bin/brick-ui\nStartupWMClass=" + wmClass + "\n" +
+	want := "[Desktop Entry]\nName=Brick Sync\nExec=/home/u/.local/bin/brick-ui\nStartupWMClass=" + wmClass + "\n" +
 		"X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=5\nX-KDE-autostart-after=panel\n\n" +
 		"[Desktop Action x]\nNoDisplay=true\n"
 	if got != want {

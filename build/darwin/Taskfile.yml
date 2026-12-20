@@ -10,7 +10,7 @@ vars:
   # (Finder, Dock, Cmd-Tab), not by CFBundleName, so this is the name users
   # see. The dev bundle gets the same name in its own directory rather than a
   # ".dev" suffix, which would be shown too.
-  BUNDLE_NAME: 'Webbite Brick'
+  BUNDLE_NAME: 'Brick Sync'
   # Sparkle, the updater (see updates_darwin.go). The release tarball is
   # fetched by the `sparkle` task and unpacked to SPARKLE_DIR (gitignored):
   # the framework is linked at build time and embedded in the bundle, and its

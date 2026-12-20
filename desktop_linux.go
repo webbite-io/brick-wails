@@ -19,7 +19,7 @@ import (
 // window: "org.wails." plus the app Name from main(), lowercased with spaces
 // turned into underscores. build/linux/Taskfile.yml and install.sh write the
 // same value into their entries' StartupWMClass.
-const linuxAppID = "org.wails.webbite_brick"
+const linuxAppID = "org.wails.brick_sync"
 
 //go:embed build/appicon.png
 var desktopIcon []byte
@@ -36,7 +36,7 @@ const (
 )
 
 // ensureDesktopEntry makes sure the desktop can match Brick's windows to a
-// .desktop entry, so the window switcher shows "Webbite Brick" and its icon
+// .desktop entry, so the window switcher shows "Brick Sync" and its icon
 // rather than the bare app id — including when Brick runs as an AppImage
 // straight from where it was built, or from an install that predates the
 // right StartupWMClass. See the desktopentry package. Returns the path of the
@@ -71,8 +71,8 @@ func ensureDesktopEntry(logger *log.Logger) string {
 		DataDirs: strings.Split(dataDirs, ":"),
 		ID:       "brick-ui",
 		WMClass:  linuxAppID,
-		Name:     "Webbite Brick",
-		Comment:  "Tray companion for the Webbite Brick CLI",
+		Name:     "Brick Sync",
+		Comment:  "Tray companion for the Brick CLI",
 		Exec:     exec,
 		Icon:     desktopIcon,
 		// install.sh's state dir, which --uninstall removes.

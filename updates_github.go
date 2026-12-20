@@ -64,7 +64,7 @@ func (u *appUpdater) start(app *application.App, item *application.MenuItem, set
 	// main.go).
 	u.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "Update",
-		Title:            "Webbite Brick",
+		Title:            "Brick Sync",
 		Width:            380,
 		Height:           210,
 		MinWidth:         380,

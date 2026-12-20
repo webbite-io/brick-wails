@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Webbite Brick
+Name=Brick Sync
 Exec=brick-ui
 Icon=brick-ui
 Categories=Development;
@@ -8,4 +8,4 @@ Terminal=false
 Keywords=wails
 Version=1.0
 StartupNotify=false
-StartupWMClass=org.wails.webbite_brick
+StartupWMClass=org.wails.brick_sync

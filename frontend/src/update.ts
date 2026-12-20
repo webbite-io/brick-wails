@@ -62,7 +62,7 @@ function render(view: UpdateView) {
         void UpdateService.OpenReleasesPage();
       };
       messageEl.replaceChildren(
-        "GitHub's API (which is serving Webbite Brick) is not responding correctly. Please ",
+        "GitHub's API (which is serving Brick Sync) is not responding correctly. Please ",
         link,
         " the repo for new releases.",
       );

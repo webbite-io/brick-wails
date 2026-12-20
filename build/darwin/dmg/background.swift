@@ -44,7 +44,7 @@ func draw(scale: CGFloat) -> Data {
     let size = text.size(withAttributes: attrs)
     text.draw(at: NSPoint(x: (width - size.width) / 2, y: height - top - size.height), withAttributes: attrs)
   }
-  centered("Install Webbite Brick", font: .systemFont(ofSize: 26, weight: .bold), color: titleColor, top: 48)
+  centered("Install Brick Sync", font: .systemFont(ofSize: 26, weight: .bold), color: titleColor, top: 48)
   centered("Drag the app onto the Applications folder", font: .systemFont(ofSize: 14), color: subtitleColor, top: 88)
 
   // The arrow: a rounded shaft and a solid head, centred between the icons.

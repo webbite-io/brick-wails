@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install.sh - Install Webbite Brick (GUI) from GitHub releases
+# install.sh - Install Brick Sync (GUI) from GitHub releases
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/webbite-io/brick-wails/main/build/linux/appimage/install.sh | bash
@@ -23,10 +23,10 @@ set -euo pipefail
 
 # Configuration
 APP_NAME="brick-ui"
-DISPLAY_NAME="Webbite Brick"
-COMMENT="Tray companion for the Webbite Brick CLI"
+DISPLAY_NAME="Brick Sync"
+COMMENT="Tray companion for the Brick CLI"
 # The app id Wails derives from the app Name in main.go; see write_desktop_entry.
-WM_CLASS="org.wails.webbite_brick"
+WM_CLASS="org.wails.brick_sync"
 GITHUB_REPO="webbite-io/brick-wails"
 DEFAULT_INSTALL_DIR="$HOME/.local/bin"
 
@@ -335,9 +335,9 @@ write_desktop_entry() {
   # desktop sessions don't source your shell rc, so ~/.local/bin is frequently
   # absent from the launcher's PATH even when it's in your terminal's.
   # StartupWMClass matches the app id Wails sets — "org.wails." plus the
-  # lowercased, underscored app Name from main.go ("Webbite Brick") — so the
+  # lowercased, underscored app Name from main.go ("Brick Sync") — so the
   # running window groups under this entry, with its name and icon, instead of
-  # showing up in the switcher as a bare "org.wails.webbite_brick".
+  # showing up in the switcher as a bare "org.wails.brick_sync".
   cat >"$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application

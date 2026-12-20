@@ -22,7 +22,7 @@ version="${2:?missing version}"
 acc_api_url="${3:?missing ACC_API_URL}"
 storage_api_url="${4:?missing STORAGE_API_URL}"
 
-app_name="Webbite Brick.app"
+app_name="Brick Sync.app"
 appcast="$(dirname "$dmg")/appcast.xml"
 
 fail() { echo "  ✗ $*" >&2; status=1; }

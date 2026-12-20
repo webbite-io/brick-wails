@@ -21,7 +21,7 @@ Unicode true
 ####
 ## !define INFO_PROJECTNAME    "my-project" # Default "brick-ui"
 ## !define INFO_COMPANYNAME    "My Company" # Default "Webbite"
-## !define INFO_PRODUCTNAME    "My Product Name" # Default "Webbite Brick"
+## !define INFO_PRODUCTNAME    "My Product Name" # Default "Brick Sync"
 ## !define INFO_PRODUCTVERSION "1.0.0"     # Default "0.1.0"
 ## !define INFO_COPYRIGHT      "(c) Now, My Company" # Default "© 2026, My Company"
 ###
@@ -30,6 +30,12 @@ Unicode true
 ####
 ## !define REQUEST_EXECUTION_LEVEL "admin"            # Default "admin"  see also https://nsis.sourceforge.io/Docs/Chapter4.html
 ## !define WAILS_INSTALL_SCOPE     "user"             # Default "machine" - set to "user" for per-user install ($LOCALAPPDATA) without UAC prompt
+# The app was called "Webbite Brick" before it was "Brick Sync". The uninstall
+# key keeps the old name so an update finds the earlier install, replaces it
+# in place (InstallDirRegKey below) and its entry in Installed apps, rather
+# than putting a second copy next to it. Fresh installs go to "Brick Sync".
+!define UNINST_KEY_NAME "WebbiteWebbite Brick"
+!define BRICK_OLD_PRODUCTNAME "Webbite Brick"
 ####
 ## Include the wails tools
 ####
@@ -45,7 +51,8 @@ Unicode true
 # quitsignal_windows.go); keep the two in step.
 !define BRICK_QUIT_EVENT "Local\WebbiteBrickQuit"
 # The Run value "Start at Login" writes (runValueName in startatlogin_windows.go);
-# keep the two in step.
+# keep the two in step. It keeps the app's old name, so turning it on in an
+# earlier version still counts after an update.
 !define BRICK_RUN_VALUE "Webbite Brick"
 # The app's own settings key (chosenKeyPath in startatlogin_windows.go).
 !define BRICK_SETTINGS_KEY "Software\Webbite\Brick"
@@ -145,6 +152,8 @@ Section
     # Brick lives in the tray, so a Start menu entry is all it needs: no
     # desktop shortcut.
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    # The shortcut an install from before the rename left.
+    Delete "$SMPROGRAMS\${BRICK_OLD_PRODUCTNAME}.lnk"
 
     !insertmacro wails.associateFiles
     !insertmacro wails.associateCustomProtocols
@@ -165,6 +174,7 @@ Section "uninstall"
     RMDir /r $INSTDIR
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
+    Delete "$SMPROGRAMS\${BRICK_OLD_PRODUCTNAME}.lnk"
 
     # "Start at Login", including the switch Task Manager or Settings may have
     # left for it, and the app's own settings key.

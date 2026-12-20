@@ -1,10 +1,10 @@
-# Webbite Brick for Desktop
+# Brick Sync for Desktop
 
 <img width="2560" height="1440" alt="Image" src="https://github.com/user-attachments/assets/eaf74082-5190-47f7-a515-9cab83cb7944" />
 
 ## About
 
-This is the repo of Webbite Brick for Desktop, a graphical desktop app for
+This is the repo of Brick Sync for Desktop, a graphical desktop app for
 [Brick][rb].
 
 The app runs in the system tray and keeps a local folder in two-way sync with
@@ -69,7 +69,7 @@ downloaded, double-click the file to open the "drag-to-install" window and
 follow the instructions.
 
 When the app is added to the _Applications_ folder on your Mac, you can easily
-start it by pressing Cmd-Space in Finder and search for _Webbite Brick_.
+start it by pressing Cmd-Space in Finder and search for _Brick Sync_.
 
 [macos]: https://github.com/webbite-io/brick-wails/releases
 
@@ -81,7 +81,7 @@ signed yet, so Windows SmartScreen warns about it: choose _More info_ and then
 _Run anyway_.
 
 Brick installs for your user only (no administrator rights needed) into
-`%LOCALAPPDATA%\Programs\Webbite Brick`, and shows up in the Start menu. Turn on
+`%LOCALAPPDATA%\Programs\Brick Sync`, and shows up in the Start menu. Turn on
 _Start at Login_ in its tray menu to have it start when you sign in.
 
 Brick checks for new versions and offers to download the installer; running a

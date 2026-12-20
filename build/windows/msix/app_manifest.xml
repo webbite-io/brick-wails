@@ -19,9 +19,9 @@
     ProcessorArchitecture="__MSIX_ARCH__" />
   
   <Properties>
-    <DisplayName>Webbite Brick</DisplayName>
+    <DisplayName>Brick Sync</DisplayName>
     <PublisherDisplayName>Webbite</PublisherDisplayName>
-    <Description>Tray companion for the Webbite Brick CLI</Description>
+    <Description>Tray companion for the Brick CLI</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   
@@ -36,8 +36,8 @@
   <Applications>
     <Application Id="io.webbite.brick" Executable="brick-ui.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="Webbite Brick"
-        Description="Tray companion for the Webbite Brick CLI"
+        DisplayName="Brick Sync"
+        Description="Tray companion for the Brick CLI"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
@@ -51,7 +51,7 @@
              this TaskId). Off until the user turns it on, from the setup
              wizard or the tray menu, as on Linux and macOS. -->
         <desktop:Extension Category="windows.startupTask" Executable="brick-ui.exe" EntryPoint="Windows.FullTrustApplication">
-          <desktop:StartupTask TaskId="BrickStartup" Enabled="false" DisplayName="Webbite Brick" />
+          <desktop:StartupTask TaskId="BrickStartup" Enabled="false" DisplayName="Brick Sync" />
         </desktop:Extension>
         
         

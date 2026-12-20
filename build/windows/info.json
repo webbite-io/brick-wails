@@ -6,9 +6,9 @@
 		"0000": {
 			"ProductVersion": "0.1.0",
 			"CompanyName": "Webbite",
-			"FileDescription": "Tray companion for the Webbite Brick CLI",
+			"FileDescription": "Brick Sync",
 			"LegalCopyright": "© 2026, My Company",
-			"ProductName": "Webbite Brick",
+			"ProductName": "Brick Sync",
 			"Comments": "This is a comment"
 		}
 	}

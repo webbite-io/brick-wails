@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const wmClass = "org.wails.webbite_brick"
+const wmClass = "org.wails.brick_sync"
 
 func testOptions(t *testing.T) Options {
 	t.Helper()
@@ -17,7 +17,7 @@ func testOptions(t *testing.T) Options {
 		DataDirs: []string{filepath.Join(root, "usr-local"), filepath.Join(root, "usr")},
 		ID:       "brick-ui",
 		WMClass:  wmClass,
-		Name:     "Webbite Brick",
+		Name:     "Brick Sync",
 		Comment:  "Sync",
 		Exec:     "/opt/brick/brick-ui",
 		Icon:     []byte("png"),
@@ -68,7 +68,7 @@ func TestCreatesHiddenEntryWhenNoneExists(t *testing.T) {
 	got := read(t, path)
 	iconPath := filepath.Join(o.StateDir, "brick-ui.png")
 	for _, want := range []string{
-		"Name=Webbite Brick\n",
+		"Name=Brick Sync\n",
 		"Exec=/opt/brick/brick-ui\n",
 		"Icon=" + iconPath + "\n",
 		"NoDisplay=true\n",
@@ -99,7 +99,7 @@ func TestCreatesHiddenEntryWhenNoneExists(t *testing.T) {
 // An entry install.sh wrote with the right class is left exactly as it is.
 func TestLeavesCorrectInstalledEntryAlone(t *testing.T) {
 	o := testOptions(t)
-	entry := "[Desktop Entry]\nName=Webbite Brick\nExec=/home/u/.local/bin/brick-ui\nStartupWMClass=" + wmClass + "\n"
+	entry := "[Desktop Entry]\nName=Brick Sync\nExec=/home/u/.local/bin/brick-ui\nStartupWMClass=" + wmClass + "\n"
 	write(t, userPath(o), entry)
 
 	if _, action := ensure(t, o); action != Unchanged {
@@ -115,13 +115,13 @@ func TestLeavesCorrectInstalledEntryAlone(t *testing.T) {
 // stays.
 func TestFixesStaleClassInInstalledEntry(t *testing.T) {
 	o := testOptions(t)
-	write(t, userPath(o), "[Desktop Entry]\nName=Webbite Brick\nStartupWMClass=brick-ui\nX-AppImage-Version=0.1.0\n\n[Desktop Action quit]\nName=Quit\nStartupWMClass=other\n")
+	write(t, userPath(o), "[Desktop Entry]\nName=Brick Sync\nStartupWMClass=brick-ui\nX-AppImage-Version=0.1.0\n\n[Desktop Action quit]\nName=Quit\nStartupWMClass=other\n")
 
 	path, action := ensure(t, o)
 	if action != Fixed || path != userPath(o) {
 		t.Fatalf("got %v at %s, want fixed at %s", action, path, userPath(o))
 	}
-	want := "[Desktop Entry]\nName=Webbite Brick\nStartupWMClass=" + wmClass + "\nX-AppImage-Version=0.1.0\n\n[Desktop Action quit]\nName=Quit\nStartupWMClass=other\n"
+	want := "[Desktop Entry]\nName=Brick Sync\nStartupWMClass=" + wmClass + "\nX-AppImage-Version=0.1.0\n\n[Desktop Action quit]\nName=Quit\nStartupWMClass=other\n"
 	if got := read(t, path); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -131,10 +131,10 @@ func TestFixesStaleClassInInstalledEntry(t *testing.T) {
 // a later group.
 func TestAddsMissingClassToDesktopEntryGroup(t *testing.T) {
 	o := testOptions(t)
-	write(t, userPath(o), "[Desktop Entry]\nName=Webbite Brick\n\n[Desktop Action quit]\nName=Quit\n")
+	write(t, userPath(o), "[Desktop Entry]\nName=Brick Sync\n\n[Desktop Action quit]\nName=Quit\n")
 
 	ensure(t, o)
-	want := "[Desktop Entry]\nName=Webbite Brick\nStartupWMClass=" + wmClass + "\n\n[Desktop Action quit]\nName=Quit\n"
+	want := "[Desktop Entry]\nName=Brick Sync\nStartupWMClass=" + wmClass + "\n\n[Desktop Action quit]\nName=Quit\n"
 	if got := read(t, userPath(o)); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -144,7 +144,7 @@ func TestAddsMissingClassToDesktopEntryGroup(t *testing.T) {
 func TestLeavesCorrectSystemEntryAlone(t *testing.T) {
 	o := testOptions(t)
 	sys := filepath.Join(o.DataDirs[1], "applications", "brick-ui.desktop")
-	write(t, sys, "[Desktop Entry]\nName=Webbite Brick\nStartupWMClass="+wmClass+"\n")
+	write(t, sys, "[Desktop Entry]\nName=Brick Sync\nStartupWMClass="+wmClass+"\n")
 
 	path, action := ensure(t, o)
 	if action != Unchanged || path != sys {
@@ -160,13 +160,13 @@ func TestLeavesCorrectSystemEntryAlone(t *testing.T) {
 func TestShadowsStaleSystemEntry(t *testing.T) {
 	o := testOptions(t)
 	sys := filepath.Join(o.DataDirs[0], "applications", "brick-ui.desktop")
-	write(t, sys, "[Desktop Entry]\nName=Webbite Brick\nExec=brick-ui\n")
+	write(t, sys, "[Desktop Entry]\nName=Brick Sync\nExec=brick-ui\n")
 
 	path, action := ensure(t, o)
 	if action != Fixed || path != userPath(o) {
 		t.Fatalf("got %v at %s, want fixed at %s", action, path, userPath(o))
 	}
-	want := "[Desktop Entry]\nName=Webbite Brick\nExec=brick-ui\nStartupWMClass=" + wmClass + "\n"
+	want := "[Desktop Entry]\nName=Brick Sync\nExec=brick-ui\nStartupWMClass=" + wmClass + "\n"
 	if got := read(t, path); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -178,7 +178,7 @@ func TestHiddenEntryMakesWayForSystemEntry(t *testing.T) {
 	o := testOptions(t)
 	ensure(t, o)
 	sys := filepath.Join(o.DataDirs[1], "applications", "brick-ui.desktop")
-	write(t, sys, "[Desktop Entry]\nName=Webbite Brick\nStartupWMClass="+wmClass+"\n")
+	write(t, sys, "[Desktop Entry]\nName=Brick Sync\nStartupWMClass="+wmClass+"\n")
 
 	path, action := ensure(t, o)
 	if action != Fixed || path != sys {

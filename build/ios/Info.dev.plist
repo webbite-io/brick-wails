@@ -7,7 +7,7 @@
     <key>CFBundleIdentifier</key>
     <string>io.webbite.brick</string>
     <key>CFBundleName</key>
-    <string>Webbite Brick</string>
+    <string>Brick Sync</string>
     <key>CFBundleDisplayName</key>
     <string>Brick</string>
     <key>CFBundlePackageType</key>

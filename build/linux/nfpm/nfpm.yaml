@@ -10,7 +10,7 @@ version: "0.1.0"
 section: "default"
 priority: "extra"
 maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "Tray companion for the Webbite Brick CLI"
+description: "Tray companion for the Brick CLI"
 vendor: "Webbite"
 homepage: "https://wails.io"
 license: "MIT"

@@ -41,8 +41,8 @@ type trayIconSet struct{ plain, update, paused []byte }
 
 // The app's name and one-line description, as the About window shows them.
 const (
-	appName        = "Webbite Brick"
-	appDescription = "Webbite Brick — storage for all your devices"
+	appName        = "Brick Sync"
+	appDescription = "Brick Sync — storage for all your devices"
 )
 
 // Build metadata and compile-time defaults, set via ldflags in production
@@ -132,7 +132,7 @@ func main() {
 	maybeRunDryRun(env, store)
 
 	logger := openLog(store.Dir(), env.Debug)
-	logger.Printf("Webbite Brick %s starting (api=%s storage=%s config=%s)", Version, env.APIURL, env.StorageAPIURL, store.Path())
+	logger.Printf("Brick Sync %s starting (api=%s storage=%s config=%s)", Version, env.APIURL, env.StorageAPIURL, store.Path())
 	if env.OAuthClientID == "" {
 		logger.Printf("warning: OAUTH_CLIENT_ID is not set; login will fail (see .env.example)")
 	}
@@ -227,7 +227,7 @@ func main() {
 	// tray's "Set Up Brick" item brings it back.
 	setupWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:   "Setup",
-		Title:  "Webbite Brick",
+		Title:  "Brick Sync",
 		Width:  420,
 		Height: 680,
 		// Resizable upwards only: the default size is also the floor, so a step
@@ -250,7 +250,7 @@ func main() {
 	// to its one question and not resizable. Closing it is the same as Cancel.
 	removeWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "RemoveRoot",
-		Title:            "Webbite Brick",
+		Title:            "Brick Sync",
 		Width:            420,
 		Height:           340,
 		DisableResize:    true,
@@ -267,7 +267,7 @@ func main() {
 	// folder to pick and the setup wizard's access-level choice below.
 	addWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "AddRoot",
-		Title:            "Webbite Brick",
+		Title:            "Brick Sync",
 		Width:            420,
 		Height:           480,
 		DisableResize:    true,
@@ -286,7 +286,7 @@ func main() {
 	// upwards like it. Closing it is the same as Cancel.
 	selectiveWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "SelectiveSync",
-		Title:            "Webbite Brick",
+		Title:            "Brick Sync",
 		Width:            420,
 		Height:           680,
 		MinWidth:         420,
@@ -318,7 +318,7 @@ func main() {
 	syncSvc.openSetup = openSetup
 
 	tray := app.SystemTray.New()
-	tray.SetTooltip("Webbite Brick")
+	tray.SetTooltip("Brick Sync")
 	// Both themes' badged faces are composited once here, at startup. A failed
 	// composite costs the dot, not the tray icon.
 	badge := func(icon []byte, c color.NRGBA) []byte {

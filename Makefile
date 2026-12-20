@@ -1,4 +1,4 @@
-# Webbite Brick (Wails) Makefile
+# Brick Sync (Wails) Makefile
 # Thin `make` wrapper around the wails3/Task build system, mirroring the
 # target names used in ../webbite-brick-cli/Makefile for a familiar
 # workflow across both repos.
@@ -17,7 +17,7 @@ APP_NAME := brick-ui
 BIN_DIR := bin
 # The macOS bundle is named for display, as macOS shows an app by its bundle's
 # file name; keep in step with BUNDLE_NAME in build/darwin/Taskfile.yml.
-MAC_BUNDLE := Webbite Brick.app
+MAC_BUNDLE := Brick Sync.app
 DIST_DIR := dist
 
 # Release artifacts are named after the Go arch (amd64/arm64) to match
@@ -314,7 +314,7 @@ WIN_INSTALLER := $(APP_NAME)-$(VERSION)-windows-$(WIN_ARCH)-setup.exe
 
 # Build the Windows installer for distribution outside the Microsoft Store
 # (early access): a per-user NSIS installer that puts Brick in
-# %LOCALAPPDATA%\Programs\Webbite Brick without a UAC prompt, adds a Start menu
+# %LOCALAPPDATA%\Programs\Brick Sync without a UAC prompt, adds a Start menu
 # entry and an uninstaller (Settings → Apps), and bundles the WebView2
 # bootstrapper. Running a newer one over it updates in place: it asks the
 # running app to quit first (build/windows/nsis/project.nsi). The app checks
@@ -745,7 +745,7 @@ version:
 
 # Show help
 help:
-	@echo "$(COLOR_BOLD)Webbite Brick (Wails) - Build System$(COLOR_RESET)"
+	@echo "$(COLOR_BOLD)Brick Sync (Wails) - Build System$(COLOR_RESET)"
 	@echo ""
 	@echo "$(COLOR_BOLD)Usage:$(COLOR_RESET)"
 	@echo "  make [target]"

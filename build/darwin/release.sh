@@ -38,7 +38,7 @@
 set -euo pipefail
 
 GITHUB_REPO="webbite-io/brick-wails"
-BUNDLE_NAME="Webbite Brick"
+BUNDLE_NAME="Brick Sync"
 BIN_DIR="bin"
 DIST_DIR="dist"
 SPARKLE_BIN="build/darwin/sparkle/bin"
@@ -185,7 +185,7 @@ cat >"$DIST_DIR/appcast.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>Webbite Brick</title>
+    <title>Brick Sync</title>
     <link>https://webbite.io/desktop/macos/appcast.xml</link>
     <item>
       <title>Version $VERSION</title>

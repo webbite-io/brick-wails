@@ -5,7 +5,7 @@
 // .desktop entry, matched to a window through the app id — on Wayland the
 // window's app_id, which StartupWMClass is compared against. Without a
 // matching entry the window switcher shows the bare id
-// ("org.wails.webbite_brick") and a generic icon. install.sh and the
+// ("org.wails.brick_sync") and a generic icon. install.sh and the
 // packages write a proper entry, but an AppImage run straight from where it
 // was built, a dev build, and an install from before the entry carried the
 // right StartupWMClass all lack one. Ensure covers those at startup.

@@ -188,12 +188,12 @@ tasks:
       - echo "StartupWMClass={{.WM_CLASS}}" >> "{{.ROOT_DIR}}/build/linux/{{.APP_NAME}}.desktop"
     vars:
       APP_NAME: '{{.APP_NAME}}'
-      DISPLAY_NAME: 'Webbite Brick'
+      DISPLAY_NAME: 'Brick Sync'
       EXEC: '{{.APP_NAME}}'
       ICON: '{{.APP_NAME}}'
       CATEGORIES: 'Development;'
-      # The app id Wails derives from the app Name in main.go ("Webbite Brick").
-      WM_CLASS: 'org.wails.webbite_brick'
+      # The app id Wails derives from the app Name in main.go ("Brick Sync").
+      WM_CLASS: 'org.wails.brick_sync'
       OUTPUTFILE: '{{.ROOT_DIR}}/build/linux/{{.APP_NAME}}.desktop'
 
   run:

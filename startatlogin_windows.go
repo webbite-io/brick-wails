@@ -185,7 +185,8 @@ func (s *startAtLogin) applyCheckLocked() {
 
 // The Run key and its value's name. The uninstaller removes the value, and its
 // StartupApproved twin, by this name (build/windows/nsis/project.nsi); keep
-// the two in step.
+// the two in step. It's the app's name from before it was "Brick Sync", kept
+// so a value an earlier version wrote still reads as on after an update.
 const (
 	runKeyPath         = `Software\Microsoft\Windows\CurrentVersion\Run`
 	startupApprovedKey = `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
