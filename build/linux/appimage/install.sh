@@ -6,6 +6,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/webbite-io/brick-wails/main/build/linux/appimage/install.sh | bash
 #   curl -fsSL https://raw.githubusercontent.com/webbite-io/brick-wails/main/build/linux/appimage/install.sh | bash -s -- --version 0.0.1
 #   curl -fsSL https://raw.githubusercontent.com/webbite-io/brick-wails/main/build/linux/appimage/install.sh | bash -s -- --uninstall
+#   build/linux/appimage/install.sh --tarball dist/brick-ui-1.2.3-linux-amd64.tar.gz
 #
 # Downloads the AppImage release tarball, installs it to ~/.local/bin and
 # registers a desktop entry + icons. Re-running upgrades in place: every
@@ -59,6 +60,7 @@ MIME_ICONS=(wdoc:application-x-webbite-write-doc webbite:application-x-webbite-p
 
 # Parse command line arguments
 VERSION=""
+TARBALL=""
 PREFIX=""
 FORCE=false
 UNINSTALL=false
@@ -69,6 +71,10 @@ while [[ $# -gt 0 ]]; do
   case $1 in
   --version)
     VERSION="$2"
+    shift 2
+    ;;
+  --tarball)
+    TARBALL="$2"
     shift 2
     ;;
   --prefix)
@@ -100,6 +106,8 @@ Usage:
 
 Options:
   --version VERSION    Install specific version (e.g., 0.0.1)
+  --tarball FILE       Install from a local release tarball (\`make release\`)
+                       instead of downloading one; always reinstalls
   --prefix PATH        Install to PATH (default: ~/.local/bin)
   --force              Reinstall even if already at the target version
   --restart            (Re)start the app afterwards without asking
@@ -116,6 +124,10 @@ Examples:
 
   # One-line install from GitHub
   curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPO/main/build/linux/appimage/install.sh | bash
+
+  # Install a local build, without a GitHub release
+  make release
+  ./install.sh --tarball dist/brick-ui-*-linux-amd64.tar.gz
 
   # Remove it again
   ./install.sh --uninstall
@@ -438,6 +450,29 @@ EOF
 
 # The checksum is published next to the tarball as <tarball>.sha256; releases
 # up to 1.0.5 have a SHA256SUMS instead, listing every tarball in the release.
+# Verifies a local tarball against the <tarball>.sha256 `make release` writes
+# next to it, when there is one.
+verify_local() {
+  local tarball="$1"
+  if [ ! -f "$tarball.sha256" ]; then
+    warning "No $(basename "$tarball").sha256 next to it — skipping checksum verification"
+    return 0
+  fi
+  local expected actual
+  expected=$(awk '{print $1; exit}' "$tarball.sha256")
+  if command_exists sha256sum; then
+    actual=$(sha256sum "$tarball" | awk '{print $1}')
+  else
+    actual=$(shasum -a 256 "$tarball" | awk '{print $1}')
+  fi
+  if [ "$expected" != "$actual" ]; then
+    die "Checksum verification failed!
+Expected: $expected
+Actual:   $actual"
+  fi
+  success "Checksum verified"
+}
+
 download_and_verify() {
   local url="$1"
   local archive_name="$2"
@@ -758,7 +793,20 @@ main() {
   arch=$(detect_arch)
   echo "Detected platform: $os/$arch"
 
-  if [ -z "$VERSION" ]; then
+  if [ -n "$TARBALL" ]; then
+    # Resolved now: the install runs from a temporary directory.
+    [ -f "$TARBALL" ] || die "No such tarball: $TARBALL"
+    TARBALL="$(cd "$(dirname "$TARBALL")" && pwd)/$(basename "$TARBALL")"
+    # The version is in the name `make release` gives it,
+    # brick-ui-<version>-linux-<arch>.tar.gz, unless --version says otherwise.
+    if [ -z "$VERSION" ]; then
+      VERSION=$(basename "$TARBALL" | sed -nE "s/^${APP_NAME}-(.+)-linux-[^-]+\.tar\.gz\$/\1/p")
+      [ -n "$VERSION" ] || die "Can't tell the version from $(basename "$TARBALL"); pass --version"
+    fi
+    # A local build is installed to be tried out, so even at the same
+    # version it replaces what's there.
+    FORCE=true
+  elif [ -z "$VERSION" ]; then
     VERSION=$(get_latest_version "$os" "$arch")
   fi
 
@@ -785,8 +833,14 @@ main() {
   TEMP_DIR=$(mktemp -d)
   cd "$TEMP_DIR"
 
-  info "Downloading from GitHub releases..."
-  download_and_verify "$base_url/$archive_name" "$archive_name" "$base_url/SHA256SUMS"
+  if [ -n "$TARBALL" ]; then
+    info "Installing from $TARBALL..."
+    verify_local "$TARBALL"
+    archive_name="$TARBALL"
+  else
+    info "Downloading from GitHub releases..."
+    download_and_verify "$base_url/$archive_name" "$archive_name" "$base_url/SHA256SUMS"
+  fi
   extract_archive "$archive_name"
 
   info "Installing $DISPLAY_NAME $VERSION:"
